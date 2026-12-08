@@ -2411,6 +2411,13 @@ class LdoceRenderer:
                 title = strip_invisible(el.get("title") or "") or None
                 return [sc("span", inner, cls=map_cls, lang=lang, title=title)]
         if cls & UNWRAP_CLASSES:
+            # A leading bar inside BADEXA separates this example from the
+            # preceding one in the source. Other bars can separate inline text.
+            if ("neutral" in cls and el.name == "span" and not el.find(True)
+                    and el.get_text(strip=True) in {"|", "｜"}
+                    and "BADEXA" in classes_of(el.parent)
+                    and not any(isinstance(s, Tag) or str(s).strip() for s in el.previous_siblings)):
+                return []
             return self._children_blocks(el)
         if el.name in ("span", "font"):
             for c in cls:

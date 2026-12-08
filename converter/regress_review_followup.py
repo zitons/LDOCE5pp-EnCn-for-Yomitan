@@ -63,6 +63,22 @@ class TextRegressions(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertEqual(flat(C.separate_inline_runs(C.merge_adjacent_text(nodes))),expected)
 
+    def test_neutral_pipe_is_removed_only_at_the_start_of_a_bad_example(self):
+        pipe = '<span class="neutral span"> | </span>'
+        cases = [
+            (f'<span class="BADEXA"> {pipe}study in abroad</span>', 'study in abroad', False),
+            (f'<span class="BADEXA">first{pipe}second</span>', 'first | second', True),
+            (f'<span class="HINTITALIC">a frightened child</span>{pipe}'
+             '<span class="HINTITALIC">a frightening experience</span>',
+             'a frightened child | a frightening experience', True),
+        ]
+        for html, expected, keep_pipe in cases:
+            for mode in ('mono', 'bilingual'):
+                with self.subTest(expected=expected, mode=mode):
+                    text = flat(self.render(html, mode))
+                    self.assertIn(expected, text)
+                    self.assertEqual('|' in text, keep_pipe)
+
     def test_all_title_translations_removed_only_in_mono(self):
         h=BeautifulSoup('<span class="heading"><span class="en_txt">GRAMMAR '
             '<span class="cn_txt">语法</span>: Verb patterns '
