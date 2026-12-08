@@ -43,7 +43,7 @@ python converter/validate_audio_db.py --db yomitan_audio/tld.db --words improve,
 
 5 in 1 脚本直接从 MDX 读取音频引用，缺失的 MDD 文件会计数报告。它逐批保存已完成的录音，因此失败后可以用原命令继续。若 FFmpeg 不在 PATH 中，传入 `--ffmpeg` 指定可执行文件。加上 `--dry-run` 可以先检查 MDX 引用。
 
-压缩构建检查六个音源、词条录音对应关系和 SQLite 完整性。若成品路径已存在，用新的输出文件名，例如 `yomitan_audio/tld-next.db`。对已关闭的构建数据库，`rebuild_compact.py --db <文件> --apply` 可以原子替换原路径并保留一份备份。
+压缩构建检查六个音源、词条录音对应关系和 SQLite 完整性。若成品路径已存在，用新的输出文件名，例如 `yomitan_audio/tld-next.db`。对已关闭的构建数据库，`rebuild_compact.py --db <文件> --apply` 会先保存一份完整备份，再原子替换原路径。运行前请为成品和备份预留空间。
 
 ## 格式与验证
 

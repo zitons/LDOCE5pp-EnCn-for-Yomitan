@@ -2,6 +2,7 @@
 
 from contextlib import closing
 import io
+import os
 from pathlib import Path
 import shutil
 import sqlite3
@@ -14,7 +15,7 @@ import wave
 
 from mdict_utils.writer import MDICT_OBJ, MDictWriter
 
-from rebuild_compact import offline_signature, replace_database
+from rebuild_compact import offline_signature, publish_new, replace_database
 
 
 HERE = Path(__file__).resolve().parent
@@ -100,6 +101,21 @@ class AudioBuildTests(unittest.TestCase):
             with closing(sqlite3.connect(staging)) as db:
                 self.assertEqual(db.execute('SELECT count(*) FROM android').fetchone(), (0,))
 
+    def test_publish_without_hard_links_preserves_existing_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidate, output = root / 'candidate.db', root / 'output.db'
+            candidate.write_bytes(b'candidate')
+            output.write_bytes(b'existing')
+            with patch('rebuild_compact.os.link', side_effect=OSError('unsupported')):
+                with self.assertRaises(FileExistsError):
+                    publish_new(candidate, output)
+                self.assertEqual(output.read_bytes(), b'existing')
+                self.assertEqual(candidate.read_bytes(), b'candidate')
+                output.unlink()
+                publish_new(candidate, output)
+            self.assertEqual(output.read_bytes(), b'candidate')
+
     def test_failed_final_replace_preserves_original(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -110,11 +126,31 @@ class AudioBuildTests(unittest.TestCase):
             candidate = scratch / 'audio.db'
             candidate.write_bytes(b'candidate')
             signature = offline_signature(original)
-            with patch('rebuild_compact.os.replace', side_effect=PermissionError('locked')):
+            real_replace = os.replace
+
+            def fail_final_replace(src, dst):
+                if dst == original:
+                    raise PermissionError('locked')
+                return real_replace(src, dst)
+
+            with (patch('rebuild_compact.os.replace', side_effect=fail_final_replace),
+                  patch('rebuild_compact.os.link', side_effect=OSError('unsupported'))):
                 with self.assertRaises(PermissionError):
                     replace_database(original, candidate, signature)
             self.assertEqual(original.read_bytes(), b'original')
             self.assertEqual((root / 'tld.backup-work.db').read_bytes(), b'original')
+
+    def test_failed_publish_releases_reserved_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidate, output = root / 'candidate.db', root / 'output.db'
+            candidate.write_bytes(b'candidate')
+            with (patch('rebuild_compact.os.name', 'posix'),
+                  patch('rebuild_compact.os.replace', side_effect=PermissionError('locked'))):
+                with self.assertRaises(PermissionError):
+                    publish_new(candidate, output)
+            self.assertFalse(output.exists())
+            self.assertEqual(candidate.read_bytes(), b'candidate')
 
 
 if __name__ == '__main__':

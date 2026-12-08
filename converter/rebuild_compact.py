@@ -4,6 +4,7 @@ import argparse
 from contextlib import closing
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import tempfile
 
@@ -76,11 +77,32 @@ def prepare_replacement(path):
     return offline_signature(path)
 
 
+def publish_new(candidate, output):
+    if os.name == 'nt':
+        # Windows rename refuses an existing destination, including on exFAT.
+        os.rename(candidate, output)
+        return
+    # POSIX rename would overwrite an existing file. Reserve the name first.
+    with output.open('xb'):
+        pass
+    try:
+        os.replace(candidate, output)
+    except BaseException:
+        output.unlink(missing_ok=True)
+        raise
+
+
 def replace_database(source, candidate, signature):
     if offline_signature(source) != signature:
         raise ValueError('The staging database changed while the compact copy was being built')
     backup = source.with_name(f'{source.stem}.backup-{candidate.parent.name}{source.suffix}')
-    os.link(source, backup)
+    previous = candidate.with_name('previous.db')
+    shutil.copyfile(source, previous)
+    with previous.open('r+b') as file:
+        os.fsync(file.fileno())
+    if offline_signature(source) != signature:
+        raise ValueError('The staging database changed while its backup was being copied')
+    publish_new(previous, backup)
     os.replace(candidate, source)
     print(f'Replaced {source}. Previous database at {backup}')
 
@@ -101,8 +123,8 @@ def main():
                 for name, count in source_counts(db).items():
                     print(f'{name}: {count:,} recordings')
             return
-        output = source if args.apply else args.output.resolve()
-        if not args.apply and output.exists():
+        output = source if args.apply else args.output.absolute()
+        if not args.apply and (output.exists() or output.is_symlink()):
             raise FileExistsError(output)
         signature = prepare_replacement(source) if args.apply else None
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -112,7 +134,7 @@ def main():
             if args.apply:
                 replace_database(source, candidate, signature)
             else:
-                os.link(candidate, output)
+                publish_new(candidate, output)
                 print(f'Saved {output}')
     except (OSError, ValueError, sqlite3.Error) as error:
         parser.exit(1, f'Audio compaction failed: {error}\n')
