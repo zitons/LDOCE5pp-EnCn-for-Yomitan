@@ -23,16 +23,9 @@ The script reports per-word hits for a realistic word list, the source list Hosh
 would discover, and verifies that every entry row has a retrievable blob.
 """
 import argparse
-import io
-import json
 import os
 from pathlib import Path
 import sqlite3
-import sys
-import zipfile
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import ldoce2yomitan as C  # noqa: E402
 
 
 def hoshi_find_audio(db, term, reading):
