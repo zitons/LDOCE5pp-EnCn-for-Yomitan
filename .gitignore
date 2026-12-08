@@ -161,3 +161,20 @@ build/
 
 # Full post-fix verification builds (do not overwrite yomitan_full).
 /yomitan_fixed/
+
+# Local exports, experiments, and machine-specific files.
+/artifacts/
+/.local/
+/_tmp/
+/_cecd/
+/_lm6/
+/.dsh-acl-out/
+/.download.log
+/.list-fonts.html
+/.list-origin.html
+/.listing.html
+/.speedtest.part
+/scgen_test/_*/
+
+# Downloaded assets for the existing audio builders.
+/The little dict/
