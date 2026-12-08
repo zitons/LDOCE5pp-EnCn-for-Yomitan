@@ -265,7 +265,7 @@ if sense_has_number: node = add class "ld-sense-n"
 2. `.ldoceEntry .HOMNUM { vertical-align: super; }` ⇒ 编号是**原地**上标，DOM 是 `HWD → HOMNUM`，所以渲染应为 `abandon¹`。**证实之前 `insert(0)`→`append` 的修复是对的。**
 3. `.ldoceEntry .HYPHENATION { display: none; }` ⇒ 音节切分是**默认隐藏**的显示副本（由 `LM5Switch.js` 与 HWD 互斥切换）。**证实丢弃 HYPHENATION 是对的。**
 
-另外把源 HTML 套上原版 CSS 在 Chrome 里实测（`_original_render.html`、`shot_original.png`），得到原版真实顺序：
+另外把源 HTML 套上原版 CSS 在 Chrome 里实测（`_original_render.html`、[shot_original.png](previews/shot_original.png)），得到原版真实顺序：
 
 ```
 HWD → HOMNUM → PronCodes → tt/LEVEL(●●●) → FREQ(S/W) → AC(AWL) → POS → GRAM → GEO → REGISTERLAB → Variant → HOMOPHONE → [speaker ×2]

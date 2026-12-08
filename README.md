@@ -3,24 +3,16 @@
 把《朗文当代高级英语辞典 5++（LDOCE5++ V2.15 En-Cn）》的 MDX/MDD 转成
 [Yomitan](https://github.com/yomitan/yomitan) format-3 词典包。
 
-> **开发修复版（2026-09-14）已验收**：空记录发布门禁、5 个词条的断词及 Anki 暗色继承已修复。
-> 本地新包在 `yomitan_fixed/2026-09-14-n1-n3/`，详见 [修复与完整验证](converter/audit_2026_09_14/FIXES.md)。
-> **v2026.10.17 构建待发布**：悬挂缩进重写、中文例句行内化、去重判据与音标分隔修复
-> 已过 14 项门禁，本地包在 `yomitan_fixed/2026-10-09-margin-left/`（standard）与
-> `yomitan_fixed/2026-10-12-compact/`（compact，文件名带 `_compact` 后缀）。
+## 下载词典
 
-**已发布成品**（双语 ~61 MB / 纯英文 ~52 MB）——从 Release 下载，不入库
-（GitHub 大包推送会在约 19 秒后被链路重置，实测非偶发）：
+最新正式版为 [v2026.10.19](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/tag/v2026.10.19)。
 
-> **[⬇ 双语 `LDOCE5pp_Yomitan_2026.10.03.zip`](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/download/v2026.10.03/LDOCE5pp_Yomitan_2026.10.03.zip)**
-> **[⬇ 纯英文 `LDOCE5pp_Yomitan_2026.10.03_EN.zip`](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/download/v2026.10.03/LDOCE5pp_Yomitan_2026.10.03_EN.zip)**
-> 全部版本见 [Releases](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases)。
->
-> 2026.10.03 修的是**排版错位**（中文搭配释义被继承的负 `text-indent` 拉左 23px、
-> ACTIV 标签芯片与它标注的释义差 4.1px），并让 ACTIV 芯片样式回归原版。
-> **与 09.14 逐成员对比：25 个 term bank + term_meta_bank + tag_bank 全部逐字节相同，
-> 只有 `styles.css` 变了** —— 纯 CSS 改动，内容零变化。详见
-> [Release 说明](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/tag/v2026.10.03)。
+| 语言 | 标准排版 | 紧凑排版 |
+|---|---|---|
+| 英汉双解 | [下载](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/download/v2026.10.19/LDOCE5pp_Yomitan_2026.10.19.zip) | [下载](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/download/v2026.10.19/LDOCE5pp_Yomitan_2026.10.19_compact.zip) |
+| 纯英文 | [下载](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/download/v2026.10.19/LDOCE5pp_Yomitan_2026.10.19_EN.zip) | [下载](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/download/v2026.10.19/LDOCE5pp_Yomitan_2026.10.19_compact_EN.zip) |
+
+同一种语言的两个包使用相同的词条内容。紧凑版把例句译文放在同一行，收起的附加面板并排显示。
 
 | | |
 |---|---|
@@ -65,10 +57,8 @@ python converter/regress_list_validity.py   <package.zip>   # 列表嵌套合法
 
 ## 仓库内容
 
-本仓库只放**源码、文档与审计脚本**，词典包走 Release 附件 —— 试过直接 `git push`
-60 MB 的单次请求，无论直连还是经代理，都会在约 19 秒后被链路重置
-（`curl 55 Send failure: Connection was reset`），故改用 Release 附件的上传端点
-（`uploads.github.com`），一次通过。
+本仓库维护**朗文 5++ 的 Yomitan 转换**与 **Hoshi Reader/Fushi 英语发音库**的源码、文档和验证脚本。
+词典 ZIP 通过 GitHub Release 提供，原始词典文件和本地音频数据库由 Git 忽略。
 
 ## 重建
 
@@ -76,15 +66,16 @@ python converter/regress_list_validity.py   <package.zip>   # 列表嵌套合法
 # 依赖：Python 3.11+、beautifulsoup4、lxml、tqdm、mdict-utils
 python converter/ldoce2yomitan.py \
   -i "extract/LDOCE5++ V 2-15.mdx.txt" \
-  -o yomitan_full -m bilingual --revision 2026.10.03
+  -o yomitan_full -m bilingual --revision local
 
 # 纯英文（源里 cn_txt 全剥；校验器强制全 bank 零 CJK）
 python converter/ldoce2yomitan.py \
   -i "extract/LDOCE5++ V 2-15.mdx.txt" \
-  -o yomitan_full -m mono --revision 2026.10.03
+  -o yomitan_full -m mono --revision local
 ```
 
-源数据（`.mdx` / `.mdd` / 解包文本）**不入库**：体积过大且受版权保护。
+增加 `--css-variant compact` 可用紧凑排版。重建已发布的版本时，请使用对应的版本标签。
+原始 `.mdx`、`.mdd` 和解包文本由本地提供。
 自己准备时用 `mdict-utils` 解包 `.mdx`，并把 `LDOCE5pp_config.ini` 一类的
 同目录文件放好。约 15 分钟一趟（单进程）。
 
@@ -102,9 +93,21 @@ python converter/ldoce2yomitan.py -i "extract/LDOCE5++ V 2-15.mdx.txt" \
 | [`HANDOVER.md`](HANDOVER.md) | **接手先读这个**。项目全景、Yomitan format-3 契约速查、70 条踩坑清单（多数跳过必返工）、内容守恒验证方法、Hoshi 音频库附录 |
 | [`REVIEW.md`](REVIEW.md) | 独立审查报告：D0–D41 + N1–N3 逐条缺陷、影响面量化、复现命令、已排除的怀疑 |
 | [`AUDIO.md`](AUDIO.md) | **Hoshi Reader/Fushi 本地音频库**的使用、格式和重建 |
-| [`TYPOGRAPHY.md`](TYPOGRAPHY.md) | 排版/CSS 层审查（T1–T8），含"原版 CSS 用不了"的原因 |
-| [`IMPROVEMENTS.md`](IMPROVEMENTS.md) | 性能改进清单与实测数据 |
+| [`docs/TYPOGRAPHY.md`](docs/TYPOGRAPHY.md) | 排版/CSS 层审查（T1–T8），含"原版 CSS 用不了"的原因 |
+| [`docs/IMPROVEMENTS.md`](docs/IMPROVEMENTS.md) | 性能改进清单与实测数据 |
 | [`README-yomitan.md`](README-yomitan.md) | 成品说明与审计链 |
+
+## 本地工作区
+
+| 目录 | 内容 |
+|---|---|
+| [`converter/`](converter/) | 朗文主转换器、音频构建和审计脚本 |
+| [`docs/previews/`](docs/previews/) | 随仓库保存的参考截图 |
+| `yomitan_full/` | 朗文 5++ 的构建输出 |
+| `yomitan_audio/` | 本地发音数据库 |
+| `_tmp/` | 本地测试和临时输入，也可能包含已注册的 Git worktree。先用 `git worktree list` 确认其位置 |
+
+朗文原始 MDX/MDD 和解包目录 `extract/` 的用法见上面的重建步骤。
 
 ## 验证
 
@@ -146,6 +149,5 @@ scgen_test/                  Node+jsdom 里跑 Yomitan 真 structured-content �
 
 ## 说明
 
-- 词典内容版权归 **Pearson Education Limited**；本仓库仅为**私有**的技术研究与个人使用，
-  不分发源数据，也不主张内容权利。
+- 词典内容版权归 **Pearson Education Limited**。本仓库公开转换源码和文档，原始 MDX/MDD 由使用者自行准备。
 - 已完成隔离 Chrome 中的实际 Yomitan 导入器/IndexedDB 全量导入；**完整扩展 UI、Anki 客户端仍未验收**，不把组件级验收等同于整个应用。

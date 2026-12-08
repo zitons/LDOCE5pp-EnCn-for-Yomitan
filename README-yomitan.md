@@ -1,5 +1,7 @@
 # LDOCE5++ → Yomitan 词典转换
 
+当前下载和构建入口见 [README.md](README.md)。以下记录早期转换实现和验证结果。
+
 ## 产物
 
 | 文件 | 说明 |
@@ -27,7 +29,6 @@
 - 折叠面板：Word family（词族）、Register/Grammar/Thesaurus/Collocations/Usage 框、语料库例句(Corpus examples，同组自动合并)、Encyclopedia、词源（Word origin）、Extra examples。
 - 搜索命中自动去词形：deinflection rules 从源词性标签推导（n/v/adj/adv/v_phr…），`children` 可直接命中 `child`。
 - tag bank：词性标签 + S1-S3/W1-W3 频次标签 + redirect/non-lemma，支持 Yomitan 标签过滤。
-- `term_meta_bank`：**真实频率数据**（5,971 行，`[term,"freq",{value,displayValue}]`）。S1–S3/W1–W3 现在同时是"可过滤的标签"和"可排序的频率"，可在 Yomitan 里按词频排序。
 - `term_meta_bank`：**真实频率数据**（5,971 行，`[term,"freq",{value,displayValue}]`）。S1–S3/W1–W3 现在同时是"可过滤的标签"和"可排序的频率"，可在 Yomitan 里按词频排序。
 - Yomitan 词典包不嵌入音频，独立的 [Hoshi Reader/Fushi 英语发音库](AUDIO.md) 可供本地导入。ACTIV 主题页为绿色芯片纯文本（源为独立页面体系）。
 
