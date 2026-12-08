@@ -79,6 +79,28 @@ class TextRegressions(unittest.TestCase):
                     self.assertIn(expected, text)
                     self.assertEqual('|' in text, keep_pipe)
 
+    def test_remove_only_duplicate_cross_before_a_bad_example(self):
+        cross = '<span class="CROSS"><span class="neutral">✗</span></span>'
+        bad = '<span class="BADEXA">study in abroad</span>'
+        for label in ("Don’t say:<br>", "<span class='dont_say'>Don't write:</span>", "<span>Don’t use </span>"):
+            with self.subTest(label=label):
+                text = flat(self.render(f'<div class="EXPL">{cross}{label}{bad}</div>'))
+                self.assertEqual(text.count('✗'), 1)
+                self.assertIn('study in abroad', text)
+
+        for body in (
+            f'<div class="EXPL">{cross}Don’t say: no example follows</div>',
+            f'<div class="EXPL">{cross}Don’t say: <span>an intervening note</span>{bad}</div>',
+            f'{cross}Don’t say: {bad}',
+            f'<div class="EXPL"><span class="CROSS"><a href="entry://sample">✗</a></span>Don’t say: {bad}</div>',
+        ):
+            with self.subTest(body=body):
+                self.assertIn('✗', flat(self.render(body)))
+                if bad in body:
+                    self.assertEqual(flat(self.render(body)).count('✗'), 2)
+        self.assertIn('✓', flat(self.render(
+            f'<div class="EXPL">{cross.replace("✗", "✓")}Don’t say: {bad}</div>')))
+
     def test_all_title_translations_removed_only_in_mono(self):
         h=BeautifulSoup('<span class="heading"><span class="en_txt">GRAMMAR '
             '<span class="cn_txt">语法</span>: Verb patterns '
