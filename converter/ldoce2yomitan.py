@@ -2336,6 +2336,17 @@ class LdoceRenderer:
             return []
         if is_dropped(cls) or el.name in DROP_TAGS:
             return []
+        if ("CROSS" in cls and "EXPL" in classes_of(el.parent)
+                and el.get_text(strip=True) == "\u2717" and el.find(["a", "img"]) is None):
+            # An adjacent BADEXA already supplies its own cross.
+            following = (s for s in el.next_siblings if
+                         (s.name != "br" if isinstance(s, Tag) else str(s).strip()))
+            label = next(following, None)
+            text = label.get_text(strip=True) if isinstance(label, Tag) else str(label).strip()
+            if re.fullmatch(r"don['’]t\s+(say|write|use)\s*:?", text, re.IGNORECASE):
+                example = next(following, None)
+                if isinstance(example, Tag) and "BADEXA" in classes_of(example):
+                    return []
         if "Head" in cls:
             return [self.render_head(el)]
         if "Inflections" in cls:
