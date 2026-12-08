@@ -106,7 +106,7 @@ def build_index(mdx_path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ode", default=r"C:\baidunetdiskdownload\ODE now opus\2024")
+    ap.add_argument("--ode", required=True, help="Directory containing the ODE 2024 MDX and .1.mdd")
     ap.add_argument("--out", required=True)
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--dry-run", action="store_true")
@@ -114,6 +114,9 @@ def main():
 
     mdx = os.path.join(args.ode, "Oxford Dictionary of English 2024.mdx")
     mdd = os.path.join(args.ode, "Oxford Dictionary of English 2024.1.mdd")
+    for path in (mdx, mdd):
+        if not os.path.isfile(path):
+            ap.error(f"missing source file: {path}")
     t0 = time.time()
     print(f"[1/3] indexing {os.path.basename(mdx)} ...", flush=True)
     word_files, kept, dropped = build_index(mdx)
@@ -126,7 +129,9 @@ def main():
             stem_words.setdefault(s, []).append(w)
     print(f"      {len(stem_words):,} distinct clips to look for")
 
-    con = sqlite3.connect(args.out, timeout=120)
+    if not args.dry_run:
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    con = sqlite3.connect(":memory:" if args.dry_run else args.out, timeout=120)
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA synchronous=NORMAL")
     if not args.dry_run:
@@ -135,8 +140,7 @@ def main():
                             (SOURCE,)).fetchone()[0]
         con.execute("DELETE FROM entries WHERE source=?", (SOURCE,))
         con.execute("DELETE FROM android WHERE source=?", (SOURCE,))
-        con.commit()
-        print(f"      cleared previous {SOURCE} rows ({n_old:,} entries)", flush=True)
+        print(f"      replacing {n_old:,} previous {SOURCE} entries after validation", flush=True)
 
     found = 0
     inserted = 0
@@ -184,22 +188,22 @@ def main():
                     inserted += 1
             found += 1
         if seen_stems and not args.dry_run and found % 20000 < 200:
-            con.commit()
             print(f"      {found:,} clips / {inserted:,} rows "
                   f"({time.time() - t1:.0f}s)", flush=True)
     missing = len(set(stem_words) - seen_stems)
-    con.commit()
-    if args.dry_run:
+    if bad or not found:
         con.rollback()
+        con.close()
+        raise SystemExit(f"ODE audio build failed: {found:,} valid clips, {bad:,} invalid payloads")
+    con.commit()
     print()
     print(f"[3/3] clips written      : {found:,}")
     print(f"      entries rows        : {inserted:,}")
     print(f"      indexed but absent  : {missing:,} (mdd has no such key)")
     print(f"      payload rejected    : {bad:,} (not audio)")
-    print(f"      db size             : {os.path.getsize(args.out):,} B")
+    if not args.dry_run:
+        print(f"      db size             : {os.path.getsize(args.out):,} B")
     con.close()
-    if bad:
-        raise SystemExit("REFUSED: some payloads are not audio")
 
 
 if __name__ == "__main__":

@@ -26,6 +26,7 @@ import argparse
 import io
 import json
 import os
+from pathlib import Path
 import sqlite3
 import sys
 import zipfile
@@ -88,13 +89,13 @@ def hoshi_load_audio(db, source, file):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--db", default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "build", "audio_sample.db"))
+    ap.add_argument("--db", default=Path(__file__).resolve().parents[1] / "yomitan_audio/tld.db", type=Path)
     ap.add_argument("--zip", default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "yomitan_full", "LDOCE5pp_Yomitan_2026.09.13.zip"))
     ap.add_argument("--words", default="improve,abandon,child,run,the,water,happy,"
                                        "computer,government,beautiful,one,time")
     args = ap.parse_args()
 
-    db = sqlite3.connect(args.db)
+    db = sqlite3.connect(args.db.resolve().as_uri() + "?mode=ro", uri=True)
     sources = hoshi_source_order(db)
     print(f"db: {args.db}  ({os.path.getsize(args.db):,} B)")
     print(f"sources Hoshi would discover: {sources}")
@@ -124,15 +125,24 @@ def main():
             continue
         best = hits[0]
         blob = hoshi_load_audio(db, best["source"], best["file"])
-        magic = blob[:3].hex() if blob else "none"
-        # mp3 starts with 'ID3' (494433) or an MPEG frame sync (fffb/fff3/fff2)
-        ok = "ID3" if magic.startswith("494433") else ("MPEG" if magic[:2] == "ff" else "??")
+        header = blob[:4] if blob else b""
+        if header.startswith(b"OggS"):
+            ok = "Ogg"
+        elif header.startswith(b"ID3"):
+            ok = "ID3"
+        elif header.startswith(b"\xff"):
+            ok = "MPEG"
+        else:
+            ok = "??"
         print(f"{w:14} {len(hits):>5} {best['source']:12} {best['file']:22} "
               f"{len(blob) if blob else 0:>7}  {ok}")
 
     # distribution sanity: how many entries / how many bytes
     tot = db.execute("SELECT SUM(length(data)) FROM android").fetchone()[0] or 0
     print(f"\npayload in db: {tot:,} B ({tot/1048576:.1f} MiB)")
+    db.close()
+    if missing or zero:
+        raise SystemExit("Audio database contains missing or empty recordings")
 
 
 if __name__ == "__main__":
