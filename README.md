@@ -116,7 +116,7 @@ python converter/ldoce2yomitan.py -i "extract/LDOCE5++ V 2-15.mdx.txt" \
 | 脚本 | 作用 | 最近一次结果 |
 |---|---|---|
 | `audit2_schema.py` | 官方 JSON Schema（index / tag / term / **term_meta**） | term-bank 抽样 50,402 行 failures **0** |
-| `audit3_reproduce.py` | 重渲染抽样行与交付 zip **逐字节**比对 | **45/45 一致，0 差异** |
+| `audit3_reproduce.py` | 用对应版本的转换器对比抽中词头的所有正文及别名 | 有差异、无法重建或结构检查失败时退出非零 |
 | `audit4_structure.py` | 独立结构扫描（seq、SC 契约、链接/重定向悬挂、CSS 覆盖） | 违规 `NONE`、悬挂 **0**、CSS `missing=[]` |
 | `audit5_headword.py` | 词头污染门禁 | **0 (0.00%)** |
 | `audit8_head_order.py` | 词头顺序 vs 源 DOM（逐 head 块配对） | 不一致 **0** / 数量不符 **0** |

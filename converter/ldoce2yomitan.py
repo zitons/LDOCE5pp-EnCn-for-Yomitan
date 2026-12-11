@@ -19,6 +19,7 @@ import time
 import zipfile
 import glob
 from collections import Counter
+from contextlib import ExitStack
 from datetime import date
 from urllib.parse import quote, unquote
 
@@ -3594,10 +3595,9 @@ def validate_package(zip_path, term_index, revision, mode, full_rows=True,
                      known_exprs=None, css_variant="standard"):
     """Structural validation of the finished package.
 
-    Each bank is decompressed and parsed exactly once. The "target must be a
-    real row" check needs the complete expression set up front, so when the
-    caller knows it (build() does) it is passed in as `known_exprs`; a
-    standalone call falls back to one extra read pass over the banks.
+    Query links may target aliases. Redirect rows must target visible
+    content in the package itself. A standalone call reads the banks
+    up front to collect terms for query-link validation.
     """
     errors = []
     stats = Counter()
@@ -3652,17 +3652,6 @@ def validate_package(zip_path, term_index, revision, mode, full_rows=True,
         # illegal property from being dropped in silence.
         style_used = Counter()
         style_bad = []
-        for bank in banks:
-            for row in json.loads(zf.read(bank).decode("utf-8")):
-                if isinstance(row, list) and len(row) > 5 and row[4] > 0:
-                    collect_style_keys(row[5], style_bad, style_used)
-        if style_bad:
-            errors.append(
-                f"illegal/empty structured-content style propert(ies): "
-                + ", ".join(f"{k!r} on {c!r}" for k, _v, c in style_bad[:6]))
-        stats["style_keys"] = len(style_used)
-        stats["style_keys_used"] = ",".join(sorted(style_used))
-
         if known_exprs is None:
             all_terms = set()
             for bank in banks:
@@ -3676,6 +3665,8 @@ def validate_package(zip_path, term_index, revision, mode, full_rows=True,
             all_terms = known_exprs
 
         seqs = []
+        body_terms = set()
+        redirects = []
         for bank in banks:
             raw = zf.read(bank)
             text = raw.decode("utf-8")
@@ -3686,10 +3677,20 @@ def validate_package(zip_path, term_index, revision, mode, full_rows=True,
             for row in rows:
                 err = term_row_shape_error(row)
                 if err:
-                    errors.append(f"{bank} {row[0]!r}: {err}")
+                    expression = row[0] if isinstance(row, list) and row else None
+                    errors.append(f"{bank} {expression!r}: {err}")
                     if len(errors) > 40:
                         return errors, stats
                     continue
+                if row[4] > 0:
+                    collect_style_keys(row[5], style_bad, style_used)
+                    if any(sc_has_text(item.get("content", item.get("text"))) for item in row[5]
+                           if isinstance(item, dict)):
+                        body_terms.add(row[0])
+                    else:
+                        errors.append(f"{bank} {row[0]!r}: empty glossary")
+                        if len(errors) > 40:
+                            return errors, stats
                 if isinstance(row[6], int) and not isinstance(row[6], bool):
                     seqs.append(row[6])
                 # Observation only, never an error: nothing is truncated any more,
@@ -3707,10 +3708,7 @@ def validate_package(zip_path, term_index, revision, mode, full_rows=True,
                 for item in row[5]:
                     if isinstance(item, list):
                         stats["redirect_items"] += 1
-                        if item[0] not in all_terms and not (
-                                not full_rows and item[0] in term_index):
-                            errors.append(
-                                f"{bank} {row[0]!r}: dangling redirect -> {item[0]!r}")
+                        redirects.append((bank, row[0], item[0]))
                     elif isinstance(item, dict) and item.get("type") == "structured-content":
                         collect_sc_classes(item["content"], used_classes, used_compound)
                         for link in iter_sc_links(item["content"]):
@@ -3724,6 +3722,19 @@ def validate_package(zip_path, term_index, revision, mode, full_rows=True,
                                     if stats["dangling_links"] <= 20:
                                         errors.append(
                                             f"{bank} {row[0]!r}: dangling query link -> {target!r}")
+        if not body_terms:
+            errors.append("package contains no visible definition rows")
+        for bank, word, target in redirects:
+            if target not in body_terms:
+                errors.append(f"{bank} {word!r}: redirect target {target!r} has no visible definition")
+                if len(errors) > 40:
+                    return errors, stats
+        if style_bad:
+            errors.append(
+                "illegal/empty structured-content style propert(ies): "
+                + ", ".join(f"{k!r} on {c!r}" for k, _v, c in style_bad[:6]))
+        stats["style_keys"] = len(style_used)
+        stats["style_keys_used"] = ",".join(sorted(style_used))
         # Sequence numbers must be unique and gapless from 0 (index.sequenced).
         # Comparing len(set) with max+1 alone was blind to duplicates that happen
         # to fill the range: a package with two rows at 0 and a row at 1 gave
@@ -3803,8 +3814,19 @@ class BuildValidationError(RuntimeError):
 def build(input_path, output_dir, mode="bilingual", revision=None, test_words=None,
           open_panels=False, keep_json=False, validate=True, show_progress=True,
           limit=None, css_variant="standard"):
-    start = time.time()
     os.makedirs(output_dir, exist_ok=True)
+    gc_threshold = gc.get_threshold()
+    try:
+        with tempfile.TemporaryDirectory(prefix=".ldoce-build-", dir=output_dir) as staging, ExitStack() as stack:
+            return _build(input_path, output_dir, staging, stack, mode, revision, test_words,
+                          open_panels, keep_json, validate, show_progress, limit, css_variant)
+    finally:
+        gc.set_threshold(*gc_threshold)
+
+
+def _build(input_path, output_dir, staging, stack, mode, revision, test_words,
+           open_panels, keep_json, validate, show_progress, limit, css_variant):
+    start = time.time()
     revision = revision or date.today().strftime("%Y.%m.%d")
     source_revision = infer_source_revision(input_path)
 
@@ -3826,7 +3848,6 @@ def build(input_path, output_dir, mode="bilingual", revision=None, test_words=No
     # constant generation-0 scanning. NOTE: gc.disable() is NOT safe here --
     # BeautifulSoup trees hold parent references (cycles), so they are only
     # reclaimed by the cyclic collector.
-    gc_threshold = gc.get_threshold()
     gc.set_threshold(50000, 100, 100)
 
     ui_zh = mode == "bilingual"
@@ -3847,7 +3868,7 @@ def build(input_path, output_dir, mode="bilingual", revision=None, test_words=No
                 + variant_tag
                 + ("" if ui_zh else "_EN") + ("_DEBUG" if partial else "") + ".zip")
     zip_path = os.path.join(output_dir, zip_name)
-    zip_tmp = zip_path + ".part"
+    zip_tmp = os.path.join(staging, zip_name + ".part")
 
     print("[*] Pass A: collecting headword index ...")
     term_index = TermIndex()
@@ -3932,20 +3953,20 @@ def build(input_path, output_dir, mode="bilingual", revision=None, test_words=No
     # was written to a temp file and then read back by zf.write(), i.e. 475 MB
     # written and re-read for nothing. Written to "*.part" and renamed at the
     # end so a crashed build never leaves a half-valid zip under the real name.
-    zf = zipfile.ZipFile(zip_tmp, "w", zipfile.ZIP_DEFLATED,
-                         compresslevel=COMPRESS_LEVEL)
+    zf = stack.enter_context(zipfile.ZipFile(zip_tmp, "w", zipfile.ZIP_DEFLATED,
+                                             compresslevel=COMPRESS_LEVEL))
 
     def reject_package(errors):
-        # A rendering failure can leave flushed banks in an OPEN archive.
-        # Close before removing; close() is also safe after schema validation.
-        zf.close()
-        try:
-            os.remove(zip_tmp)
-        except OSError:
-            pass
-        gc.set_threshold(*gc_threshold)
         print(f"[FAIL] Nothing published; any previous {zip_name} is untouched.")
         raise BuildValidationError(errors)
+
+    def save_member(name, payload, loose=False):
+        if loose:
+            path = os.path.join(staging, name)
+            with io.open(path, "w", encoding="utf-8") as handle:
+                handle.write(payload)
+            generated.append(name)
+        zf.writestr(name, payload)
 
     def save_bank(rows, idx):
         name = f"term_bank_{idx}.json"
@@ -3953,12 +3974,7 @@ def build(input_path, output_dir, mode="bilingual", revision=None, test_words=No
         payload = json.dumps(data, ensure_ascii=False,
                              indent=1 if debug else None,
                              separators=None if debug else (",", ":"))
-        if keep_json:
-            path = os.path.join(output_dir, name)
-            with io.open(path, "w", encoding="utf-8") as handle:
-                handle.write(payload)
-            generated.append(path)
-        zf.writestr(name, payload)
+        save_member(name, payload, loose=keep_json)
 
     def flush_if_full():
         nonlocal term_bank, file_index
@@ -4107,12 +4123,7 @@ def build(input_path, output_dir, mode="bilingual", revision=None, test_words=No
             payload = json.dumps(chunk, ensure_ascii=False,
                                  indent=1 if debug else None,
                                  separators=None if debug else (",", ":"))
-            if keep_json:                 # same policy as save_bank(): the zip is
-                path = os.path.join(output_dir, name)   # the artefact, the loose
-                with io.open(path, "w", encoding="utf-8") as handle:   # file is only
-                    handle.write(payload)                              # for debugging
-                generated.append(path)
-            zf.writestr(name, payload)
+            save_member(name, payload, loose=keep_json)
             freq_rows += len(chunk)
             print(f"    -> wrote {name} ({len(chunk)} rows)")
 
@@ -4151,11 +4162,7 @@ def build(input_path, output_dir, mode="bilingual", revision=None, test_words=No
     for name, payload in (("index.json", dumps(index_data)),
                           ("tag_bank_1.json", dumps(build_tag_bank(ui_zh))),
                           ("styles.css", generate_css(css_variant))):
-        path = os.path.join(output_dir, name)
-        with io.open(path, "w", encoding="utf-8") as handle:
-            handle.write(payload)
-        generated.append(path)
-        zf.writestr(name, payload)
+        save_member(name, payload, loose=True)
 
     zf.close()
 
@@ -4204,9 +4211,6 @@ def build(input_path, output_dir, mode="bilingual", revision=None, test_words=No
     else:
         print("[*] Validation skipped on request (--skip-validation).")
 
-    os.replace(zip_tmp, zip_path)          # atomic: *.part -> real name
-    print(f"[*] Compressed {zip_name}")
-
     # The title doubles as Yomitan's CSS scope attribute, so it must carry the
     # variant suffix exactly when the build is a non-standard variant.  This is
     # asserted HERE, in the build path where css_variant is actually known --
@@ -4215,20 +4219,16 @@ def build(input_path, output_dir, mode="bilingual", revision=None, test_words=No
     # every audit fixture and broke the sequence gates.)
     expected_title = ("LDOCE5++ (LM5pp)" if css_variant == "standard"
                       else f"LDOCE5++ (LM5pp) ({css_variant})")
-    with zipfile.ZipFile(zip_path) as zf:
+    with zipfile.ZipFile(zip_tmp) as zf:
         built_title = json.loads(zf.read("index.json").decode("utf-8"))["title"]
     if built_title != expected_title:
         reject_package([f"index.title must be {expected_title!r} for the "
                         f"{css_variant} variant (built {built_title!r})"])
 
-    if not keep_json:
-        for path in list(generated):
-            if os.path.basename(path).startswith(("term_bank_", "term_meta_bank_")):
-                try:
-                    os.remove(path)
-                except OSError:
-                    pass
-    gc.set_threshold(*gc_threshold)
+    os.replace(zip_tmp, zip_path)
+    print(f"[*] Compressed {zip_name}")
+    for name in generated:
+        os.replace(os.path.join(staging, name), os.path.join(output_dir, name))
     print(f"[OK] Dictionary package: {zip_path}")
     return zip_path
 

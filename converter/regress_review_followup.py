@@ -7,6 +7,9 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import random
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -219,5 +222,75 @@ class PublicationRegressions(unittest.TestCase):
 
     def test_successful_build_may_skip_validation(self):
         self.assertTrue(Path(self.invoke(validate=False)).is_file())
+
+    def test_failed_validation_preserves_zip_and_loose_files(self):
+        self.invoke(revision="same", keep_json=True)
+        before = self.snapshot()
+        self.records([("new", markup("new", '<span class="DEF">New.</span>'))])
+        for keep_json in (False, True):
+            with self.subTest(keep_json=keep_json), mock.patch.object(
+                    C, "validate_package", return_value=(["forced failure"], C.Counter())), mock.patch.object(
+                    C, "generate_css", return_value="/* new CSS */"):
+                with self.assertRaises(C.BuildValidationError):
+                    self.invoke(revision="same", keep_json=keep_json)
+                self.assertEqual(self.snapshot(), before)
+                self.assertFalse(any(p.is_dir() for p in self.out.iterdir()))
+
+    def test_package_gate_rejects_empty_definition_cycles_and_malformed_rows(self):
+        valid = ["real", "", "", "", 10, [{"type": "text", "text": "Definition"}], 0, ""]
+        blank = ["a", "", "", "", 10, [{"type": "text", "text": " "}], 1, ""]
+        cases = [
+            ([valid, blank], "empty glossary"),
+            ([valid, ["a", "", "", "", -10, [["b", ["redirect"]]], 1, ""],
+                     ["b", "", "", "", -10, [["a", ["redirect"]]], 2, ""]], "has no visible definition"),
+            ([valid, []], "row must have 8 fields"),
+        ]
+        index = {"title": "fixture", "format": 3, "revision": "test",
+                 "sequenced": True, "sourceLanguage": "en", "targetLanguage": "zh"}
+        package = self.work / "bad.zip"
+        for rows, expected in cases:
+            with self.subTest(expected=expected):
+                with zipfile.ZipFile(package, "w") as z:
+                    z.writestr("index.json", json.dumps(index))
+                    z.writestr("styles.css", "")
+                    z.writestr("tag_bank_1.json", "[]")
+                    z.writestr("term_bank_1.json", json.dumps(rows))
+                errors, _ = C.validate_package(package, C.TermIndex(), "test", "bilingual")
+                self.assertTrue(any(expected in error for error in errors), errors)
+
+    def test_reproduction_audits_unsampled_alias_targets_and_all_homographs(self):
+        keys = [f"word{i:02}" for i in range(40)]
+        picks = random.Random(11).sample(keys + ["run"], 30)
+        target = next(k for k in keys if k not in picks)
+        self.records([(k, markup(k, f'<span class="DEF">Definition {k}.</span>')) for k in keys]
+                     + [("run", markup("run", '<span class="DEF">First sense.</span>')),
+                        ("run", markup("run", '<span class="DEF">Second sense.</span>')),
+                        ("alias", f"@@@LINK={target}")])
+        original = self.invoke()
+        script = Path(C.__file__).with_name("audit3_reproduce.py")
+
+        def audit(package):
+            return subprocess.run([sys.executable, str(script), str(package), "--source", str(self.source)],
+                                  capture_output=True, text=True, encoding="utf-8")
+
+        clean = audit(original)
+        self.assertEqual(clean.returncode, 0, clean.stdout + clean.stderr)
+        self.assertIn("mismatched: 0", clean.stdout)
+        for term in ("run", "alias"):
+            with self.subTest(term=term):
+                damaged = self.work / "damaged.zip"
+                with zipfile.ZipFile(original) as src, zipfile.ZipFile(damaged, "w") as dst:
+                    for name in src.namelist():
+                        data = src.read(name)
+                        if name == "term_bank_1.json":
+                            rows = json.loads(data)
+                            row = next(row for row in rows if row[0] == term)
+                            row[5] = ([["run", ["redirect"]]] if term == "alias"
+                                      else [{"type": "text", "text": "Changed definition."}])
+                            data = json.dumps(rows)
+                        dst.writestr(name, data)
+                bad = audit(damaged)
+                self.assertEqual(bad.returncode, 1, bad.stdout + bad.stderr)
+                self.assertIn(f"MISMATCH {term!r}", bad.stdout)
 
 if __name__=='__main__':unittest.main(verbosity=2)
