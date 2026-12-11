@@ -150,8 +150,6 @@ def build_audio(db, mdd, ffmpeg, items, jobs, worker_count):
             process.join()
             if process.exitcode:
                 raise RuntimeError(f'Pronunciation worker exited with status {process.exitcode}')
-        if not done:
-            raise RuntimeError(f'No recordings found in {mdd} for the selected entries')
         if recordings:
             publish_batch(db, recordings, entries)
     finally:
@@ -198,12 +196,15 @@ def main():
             have = {(source, file) for source, file in db.execute('SELECT source, file FROM android')}
             jobs = [(source, name) for source, name in items
                     if (source, name.removesuffix('.spx') + '.opus') not in have]
+            already_present = len(items) - len(jobs)
             if args.limit:
                 jobs = jobs[:args.limit]
             if not jobs:
                 print('Selected recordings already exist in the staging database')
                 return
             done, missing = build_audio(db, mdd, ffmpeg, items, jobs, args.workers)
+            if not done and not already_present:
+                raise RuntimeError(f'No recordings found in {mdd} for the selected entries')
             print(f'Processed {done:,} recordings. Missing MDD files: {missing:,}')
     except (OSError, RuntimeError, sqlite3.Error) as error:
         parser.exit(1, f'Audio build failed: {error}\n')

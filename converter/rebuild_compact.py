@@ -13,6 +13,7 @@ from build_tld_audio_db import SCHEMA
 
 KEEP = ('ode2024', 'cepd18', 'lpd3', 'webster', 'vocab', 'collins')
 PLACEHOLDERS = ','.join('?' for _ in KEEP)
+SQLITE_SIDECAR_SUFFIXES = ('-wal', '-shm', '-journal')
 
 
 def readonly(path):
@@ -62,8 +63,15 @@ def compact(source, candidate):
     print(f'Built {entries:,} entries and {sum(counts.values()):,} recordings')
 
 
+def sqlite_sidecars(path):
+    for suffix in SQLITE_SIDECAR_SUFFIXES:
+        sidecar = path.with_name(path.name + suffix)
+        if sidecar.is_symlink() or sidecar.exists():
+            yield sidecar
+
+
 def offline_signature(path):
-    if any(path.with_name(path.name + suffix).exists() for suffix in ('-wal', '-shm', '-journal')):
+    if next(sqlite_sidecars(path), None) is not None:
         raise ValueError('Close applications and finish SQLite writes before replacing the staging database')
     stamp = path.stat()
     return stamp.st_ino, stamp.st_size, stamp.st_mtime_ns
@@ -77,7 +85,14 @@ def prepare_replacement(path):
     return offline_signature(path)
 
 
+def require_no_sidecars(output):
+    sidecar = next(sqlite_sidecars(output), None)
+    if sidecar is not None:
+        raise FileExistsError(f'SQLite sidecar already exists at {sidecar}. Choose a fresh output path')
+
+
 def publish_new(candidate, output):
+    require_no_sidecars(output)
     if os.name == 'nt':
         # Windows rename refuses an existing destination, including on exFAT.
         os.rename(candidate, output)
@@ -86,6 +101,7 @@ def publish_new(candidate, output):
     with output.open('xb'):
         pass
     try:
+        require_no_sidecars(output)
         os.replace(candidate, output)
     except BaseException:
         output.unlink(missing_ok=True)
@@ -124,8 +140,10 @@ def main():
                     print(f'{name}: {count:,} recordings')
             return
         output = source if args.apply else args.output.absolute()
-        if not args.apply and (output.exists() or output.is_symlink()):
-            raise FileExistsError(output)
+        if not args.apply:
+            if output.exists() or output.is_symlink():
+                raise FileExistsError(output)
+            require_no_sidecars(output)
         signature = prepare_replacement(source) if args.apply else None
         output.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='compact-', dir=output.parent) as scratch:

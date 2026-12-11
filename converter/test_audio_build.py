@@ -51,7 +51,7 @@ class AudioBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             files = ('four.spx', 'uk_four_CEPD18.spx', 'uk_four_LPD3.spx', 'four_VD.spx', '123.spx')
-            links = ''.join(f'<a href="sound://{name}">Audio</a>' for name in files)
+            links = ''.join(f'<a href="sound://{name}">Audio</a>' for name in (*files, 'absent.spx'))
             write_dictionary(root / 'Sound.mdx', {'four': links.encode()})
             sample = io.BytesIO()
             with wave.open(sample, 'wb') as audio:
@@ -63,8 +63,10 @@ class AudioBuildTests(unittest.TestCase):
             args = ('--source', root, '--db', staging)
             call('build_five1_audio2.py', *args, '--dry-run')
             self.assertFalse(staging.exists())
-            for _ in range(2):
-                call('build_five1_audio2.py', *args, '--apply', '--workers', '2')
+            first = call('build_five1_audio2.py', *args, '--apply', '--workers', '2')
+            self.assertIn('Processed 5 recordings. Missing MDD files: 1', first.stdout)
+            retry = call('build_five1_audio2.py', *args, '--apply', '--workers', '2')
+            self.assertIn('Processed 0 recordings. Missing MDD files: 1', retry.stdout)
             with closing(sqlite3.connect(staging)) as db:
                 opus = db.execute("SELECT data FROM android WHERE source='webster'").fetchone()[0]
                 self.assertTrue(opus.startswith(b'OggS'))
@@ -74,6 +76,9 @@ class AudioBuildTests(unittest.TestCase):
                              {'\\four_gb_3.opus': opus}, True)
             call('build_ode_audio.py', '--ode', root, '--out', staging)
             call('rebuild_compact.py', '--db', staging, '--output', output)
+            subprocess.run([sys.executable, '-S', str(HERE / 'validate_audio_db.py'),
+                            '--db', str(output), '--words', 'four'],
+                           check=True, capture_output=True)
             with closing(sqlite3.connect(output)) as db:
                 self.assertEqual(db.execute('SELECT count(*), count(distinct source) FROM entries').fetchone(),
                                  (6, 6))
@@ -86,6 +91,17 @@ class AudioBuildTests(unittest.TestCase):
             self.assertEqual(len(list(root.glob('staging.backup-*.db'))), 1)
             with closing(sqlite3.connect(staging)) as db:
                 self.assertEqual(db.execute('SELECT count(*) FROM android').fetchone(), (6,))
+
+    @unittest.skipUnless(shutil.which('ffmpeg'), 'ffmpeg is required')
+    def test_fresh_build_with_only_missing_clips_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_dictionary(root / 'Sound.mdx', {'four': b'<a href="sound://absent.spx">Audio</a>'})
+            write_dictionary(root / 'Sound.mdd', {'\\four.spx': b'unreferenced audio'}, True)
+            result = call('build_five1_audio2.py', '--source', root, '--db', root / 'staging.db',
+                          '--apply', '--workers', '1', check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('No recordings found', result.stderr)
 
     @unittest.skipUnless(shutil.which('ffmpeg'), 'ffmpeg is required')
     def test_worker_failure_is_reported(self):
@@ -139,6 +155,26 @@ class AudioBuildTests(unittest.TestCase):
                     replace_database(original, candidate, signature)
             self.assertEqual(original.read_bytes(), b'original')
             self.assertEqual((root / 'tld.backup-work.db').read_bytes(), b'original')
+
+    def test_output_rejects_each_sqlite_sidecar_before_copy_and_publication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidate, output = root / 'candidate.db', root / 'output.db'
+            candidate.write_bytes(b'compact candidate')
+            for suffix in ('-wal', '-shm', '-journal'):
+                with self.subTest(suffix=suffix):
+                    sidecar = output.with_name(output.name + suffix)
+                    sidecar.write_bytes(b'stale data')
+                    result = call('rebuild_compact.py', '--db', root / 'absent.db',
+                                  '--output', output, check=False)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('Choose a fresh output path', result.stderr)
+                    with self.assertRaisesRegex(FileExistsError, 'Choose a fresh output path'):
+                        publish_new(candidate, output)
+                    self.assertFalse(output.exists())
+                    self.assertEqual(candidate.read_bytes(), b'compact candidate')
+                    self.assertEqual(sidecar.read_bytes(), b'stale data')
+                    sidecar.unlink()
 
     def test_failed_publish_releases_reserved_output(self):
         with tempfile.TemporaryDirectory() as tmp:
