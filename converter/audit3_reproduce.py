@@ -5,7 +5,7 @@ build() does, then re-renders a stratified sample of expressions taken from the
 shipped package and byte-compares the resulting term rows against the shipped
 ones. Does not trust or call the converter's own validator.
 """
-import io
+import argparse
 import json
 import random
 import re
@@ -13,12 +13,12 @@ import sys
 import glob
 import os
 import zipfile
-from collections import Counter
+from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ldoce2yomitan import (  # noqa: E402
     TermIndex, LdoceRenderer, classify_record, iter_records, strip_invisible,
-    extract_tags, pos_tags_rules, sc, norm_target, sanitize_strings,
+    extract_tags, pos_tags_rules, sc, norm_target, sanitize_strings, drop_dups_in_tree, sc_has_text,
     ENTRY_SCORE, REDIRECT_SCORE,
 )
 
@@ -31,9 +31,6 @@ def _find_zip():
     stale the moment the dictionary is rebuilt -- which then makes an audit
     report on the WRONG package. Discover it instead.
     """
-    import sys as _sys
-    if len(_sys.argv) > 1 and _sys.argv[1].endswith('.zip'):
-        return _sys.argv[1]
     cands = [p for p in glob.glob(os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
         "yomitan_full", "LDOCE5pp_Yomitan_*.zip"))
@@ -43,36 +40,43 @@ def _find_zip():
     return max(cands, key=os.path.getmtime)
 
 
-ZIP = _find_zip()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("package", nargs="?", help="Full Yomitan ZIP to audit")
+parser.add_argument("--source", default=SIDE, help="Extracted MDX text used to build the package")
+args = parser.parse_args()
+ZIP = args.package or _find_zip()
 random.seed(11)
 
 z = zipfile.ZipFile(ZIP)
+target_language = json.loads(z.read("index.json")).get("targetLanguage")
+if target_language not in {"zh", "en"}:
+    raise SystemExit(f"unsupported targetLanguage: {target_language!r}")
 banks = sorted((n for n in z.namelist() if re.fullmatch(r"term_bank_\d+\.json", n)),
                key=lambda n: int(re.search(r"\d+", n).group()))
-shipped = {}
-entry_exprs, alias_exprs = [], []
+entry_keys, alias_keys = {}, {}
 for bn in banks:
     for r in json.loads(z.read(bn)):
-        shipped[r[0]] = r
-        (entry_exprs if r[4] > 0 else alias_exprs).append(r[0])
+        (entry_keys if r[4] > 0 else alias_keys)[r[0]] = None
+all_exprs = set(entry_keys) | set(alias_keys)
 
 named = ["run", "get", "the", "A", "second class", "child", "improve", "begin",
          "decision", "however", "and", "money of account", "children"]
-sample = [e for e in named if e in shipped]
-topics = [e for e in entry_exprs if e.endswith("-topic")]
+sample = [e for e in named if e in all_exprs]
+topics = [e for e in entry_keys if e.endswith("-topic")]
 sample += random.sample(topics, min(6, len(topics)))
-sample += random.sample(entry_exprs, 30)
-sample += random.sample(alias_exprs, 15)
+sample += random.sample(list(entry_keys), min(30, len(entry_keys)))
+sample += random.sample(list(alias_keys), min(15, len(alias_keys)))
 sample = list(dict.fromkeys(sample))
 want = set(sample)
-print(f"sampling {len(sample)} rows: {len([e for e in sample if shipped[e][4]>0])} entries, "
-      f"{len([e for e in sample if shipped[e][4]<=0])} aliases")
+if not want:
+    raise SystemExit("no entries to audit")
+print(f"sampling {len(sample)} expressions: {len(want & entry_keys.keys())} entries, "
+      f"{len(want & alias_keys.keys())} aliases")
 
 # ---- replay Pass A + provisional alias plan (identical order to build()) ----
 term_index = TermIndex()
 alias_rows = []
-contents = {}
-for key, content in iter_records(SIDE):
+for key, content in iter_records(args.source):
     k = strip_invisible(key).strip()
     if not k:
         continue
@@ -81,8 +85,6 @@ for key, content in iter_records(SIDE):
         term_index.add(k)
     elif kind == "redirect":
         alias_rows.append((k, target))
-    if k in want:
-        contents[k] = content
 print("Pass A done: unique entries", len(term_index.exact))
 
 target_map = {}
@@ -119,63 +121,45 @@ for word in target_map:
     if resolve_with(word, term_index.exact, prov_fold, prov_norm):
         term_index.add_alias_word(word)
 
-# ---- re-render the sample ----
-renderer = LdoceRenderer(term_index, mode="bilingual", open_panels=False)
+# ---- re-render sampled entries and derive alias rules from their full targets ----
+renderer = LdoceRenderer(term_index, mode="bilingual" if target_language == "zh" else "mono",
+                         open_panels=False)
+alias_targets = {word: resolve_with(word, term_index.exact, prov_fold, prov_norm)
+                 for word in sample if word in alias_keys and word not in term_index.exact}
+targets_needing_rules = {target for targets in alias_targets.values() for target in targets}
 key_rules = {}
-rebuilt = {}
-for k in sample:
-    content = contents.get(k)
-    if content is None:
-        print("  !! source record missing for", repr(k))
+rebuilt = defaultdict(list)
+empty_renders = 0
+for key, content in iter_records(args.source):
+    k = strip_invisible(key).strip()
+    if k not in want and k not in targets_needing_rules:
         continue
     kind, _ = classify_record(k, content)
     if kind != "entry":
         continue
-    nodes = renderer.render_record(k, content)
-    if not nodes:
-        print("  !! re-render produced nothing for", repr(k))
-        continue
     pos_tokens, freq_tokens = extract_tags(content)
     tags, rules = pos_tags_rules(pos_tokens, freq_tokens)
-    key_rules[k] = rules
-    gloss = [{"type": "structured-content", "content": sc("div", nodes, cls="ld")}]
-    rebuilt[k] = [k, "", tags, rules, ENTRY_SCORE, gloss, 0, ""]
+    if k in targets_needing_rules:
+        key_rules[k] = " ".join(dict.fromkeys(key_rules.get(k, "").split() + rules.split()))
+    if k in want:
+        nodes = renderer.render_record(k, content)
+        if nodes and sc_has_text(nodes):
+            gloss = [{"type": "structured-content", "content": drop_dups_in_tree(sc("div", nodes, cls="ld"))}]
+            rebuilt[k].append([k, "", tags, rules, ENTRY_SCORE, gloss, 0, ""])
+        else:
+            empty_renders += 1
+            print("  !! sampled source record rendered empty:", repr(k))
 
-# alias rows: rebuild as build() does, against the re-rendered set
-rendered = set(rebuilt)
-rf = {k.casefold(): k for k in rendered}
-rn = {norm_target(k): k for k in rendered}
-for word in sample:
-    row = shipped[word]
-    if row[4] > 0:
-        continue
-    targets = resolve_with(word, rendered, rf, rn)
+missed_aliases = set()
+for word, targets in alias_targets.items():
     if not targets:
         print("  !! alias no longer resolvable:", repr(word))
+        missed_aliases.add(word)
         continue
     rules = " ".join(dict.fromkeys(
         tok for t in targets for tok in (key_rules.get(t) or "").split()))
-    rebuilt[word] = [word, "", "non-lemma", rules, REDIRECT_SCORE,
-                     [[t, ["redirect"]] for t in targets], 0, ""]
-
-# ---- compare ----
-norm = lambda row: json.dumps(sanitize_strings(row[:6] + [row[7]]), ensure_ascii=False, sort_keys=False)
-ok = diff = 0
-seen_banks = Counter()
-for k in sample:
-    if k not in rebuilt:
-        continue
-    got, exp = norm(rebuilt[k]), norm(shipped[k])
-    if got == exp:
-        ok += 1
-    else:
-        diff += 1
-        if diff <= 3:
-            print(f"\n=== MISMATCH {k!r}")
-            print("  shipped:", exp[:400])
-            print("  rebuilt:", got[:400])
-print(f"\nreproducible rows: {ok}  mismatched: {diff}  "
-      f"({ok*100//max(ok+diff,1)}% byte-identical)")
+    rebuilt[word].append([word, "", "non-lemma", rules, REDIRECT_SCORE,
+                          [[t, ["redirect"]] for t in targets], 0, ""])
 
 # ---- independent structural checks (not the converter's validator) ----
 ALLOWED = {
@@ -208,22 +192,22 @@ def bad_keys(node, out):
                 bad_keys(v, out)
 
 
-all_exprs = set(shipped)
-classes = set()
 viol = Counter()
 link_targets = set()
-dangling = 0
 redirect_targets = set()
 bad_redirect = 0
 seqs = []
+shipped = defaultdict(list)
 for bn in banks:
     for r in json.loads(z.read(bn)):
         seqs.append(r[6])
+        if r[0] in want:
+            shipped[r[0]].append(r)
         if r[4] <= 0:
             for it in r[5]:
                 if isinstance(it, list):
                     redirect_targets.add(it[0])
-                    if it[0] not in all_exprs:
+                    if it[0] not in entry_keys:
                         bad_redirect += 1
         for it in r[5]:
             if isinstance(it, dict) and it.get("type") == "structured-content":
@@ -239,16 +223,38 @@ for bn in banks:
                     elif isinstance(n, dict):
                         if n.get("tag") == "a":
                             import urllib.parse as up
-                            tgt = up.unquote((n.get("href") or "")[7:].split("&")[0])
-                            link_targets.add(tgt)
+                            href = n.get("href") or ""
+                            if href.startswith("?query="):
+                                link_targets.add(up.unquote(href[7:].split("&")[0]))
                         stack.extend(v for kk, v in n.items() if kk != "data")
-print(f"\n== independent structural scan ==")
+def norm(row):
+    return json.dumps(sanitize_strings(row[:6] + [row[7]]), ensure_ascii=False)
+
+
+ok = diff = 0
+for k in sample:
+    expected = Counter(map(norm, shipped[k]))
+    actual = Counter(map(norm, rebuilt[k]))
+    matched = sum((expected & actual).values())
+    ok += matched
+    different = max(len(shipped[k]), len(rebuilt[k])) - matched
+    if different:
+        diff += different
+        print(f"\n=== MISMATCH {k!r} ({different} row(s))")
+        expected_example = next(iter(expected - actual), "")
+        actual_example = next(iter(actual - expected), "")
+        print("  shipped:", expected_example[:400])
+        print("  rebuilt:", actual_example[:400])
+print(f"\nreproducible rows: {ok}  mismatched: {diff}  empty source renders: {empty_renders}")
+
+print("\n== independent structural scan ==")
+contiguous = bool(seqs) and len(set(seqs)) == len(seqs) and min(seqs) == 0 and max(seqs) == len(seqs) - 1
+bad_links = link_targets - all_exprs
 print(f"  rows={len(seqs)}  seq unique={len(set(seqs))} range={min(seqs)}..{max(seqs)} "
-      f"contiguous={len(set(seqs))==max(seqs)+1}")
+      f"contiguous={contiguous}")
 print(f"  SC key violations: {dict(viol) if viol else 'none'}")
-print(f"  link targets: {len(link_targets)}  not-a-row: "
-      f"{len([t for t in link_targets if t not in all_exprs])}")
-print(f"  redirect targets: {len(redirect_targets)}  not-a-row: {bad_redirect}")
+print(f"  link targets: {len(link_targets)}  not-a-row: {len(bad_links)}")
+print(f"  redirect targets: {len(redirect_targets)}  without definition rows: {bad_redirect}")
 
 css = z.read("styles.css").decode("utf-8")
 defined = set()
@@ -273,3 +279,5 @@ for bn in banks:
                         walk(v)
         walk(blob)
 print(f"  CSS classes used={len(used)} defined={len(defined)} missing={sorted(used-defined)}")
+sys.exit(int(bool(diff or missed_aliases or empty_renders or not contiguous
+                  or viol or bad_links or bad_redirect or used - defined)))
