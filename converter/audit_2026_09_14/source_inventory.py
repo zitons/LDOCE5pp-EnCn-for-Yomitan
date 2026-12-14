@@ -95,8 +95,12 @@ def expected_metadata(doc):
     tags=[]; rules=[]; freq=[]
     for e in doc.iter('span'):
         c=cls(e)
-        if 'lm5pp_POS' in c:
+        if 'lm5pp_POS' in c and not any({'RunOn','Exponent'} & cls(p) for p in e.iterancestors()):
             label=compact(label_text(e)).lower().strip(' .;')
+            sense=next((p for p in e.iterancestors() if 'Sense' in cls(p)),None)
+            if label=='phrasal verb' and sense is not None and any(
+                    'REFHWD' in cls(child) and text(child).strip() for child in sense):
+                continue
             for part in [label]+re.split('[,;]',label):
                 part=part.strip(' .()')
                 if part in POS and POS[part] not in tags: tags.append(POS[part])

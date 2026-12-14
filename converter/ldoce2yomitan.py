@@ -1169,6 +1169,7 @@ def entry_target_from_href(href, title):
 # ---------------------------------------------------------------------------
 
 from bs4 import BeautifulSoup, NavigableString, Tag  # noqa: E402
+from lxml import html as lxml_html  # noqa: E402
 
 
 def classes_of(el):
@@ -3373,7 +3374,34 @@ def _drop_portrait_spans(html):
     return "".join(out)
 
 
+def _pos_scan_content(content):
+    """Keep the record intact for rendering and frequency extraction."""
+    if "lm5pp_POS" not in content or not any(
+        marker in content for marker in ("RunOn", "Exponent", "REFHWD")
+    ):
+        return content
+    doc = lxml_html.document_fromstring(content)
+    # Derivatives and vocabulary-box examples have their own POS.
+    for scope in ("RunOn", "Exponent"):
+        for node in doc.find_class(scope):
+            node.drop_tree()
+    # A direct REFHWD names the separate phrase on its parent word's page.
+    # Its standalone record has the same Sense ID but no such reference.
+    for label in doc.find_class("lm5pp_POS"):
+        sense = next((p for p in label.iterancestors() if "Sense" in p.classes), None)
+        if sense is None or not any("REFHWD" in child.classes and child.text_content().strip()
+                                    for child in sense if isinstance(child.tag, str)):
+            continue
+        for short_form in label.find_class("portrait"):
+            short_form.drop_tree()
+        if " ".join(label.text_content().split()).lower() == "phrasal verb":
+            label.drop_tree()
+    return lxml_html.tostring(doc, encoding="unicode")
+
+
 def extract_tags(content):
+    freq_tokens = FREQ_SCAN_RE.findall(content)
+    content = _pos_scan_content(content)
     pos_tokens = []
     consumed = 0
     for m in POS_SCAN_RE.finditer(content):
@@ -3382,7 +3410,6 @@ def extract_tags(content):
         body, end = _span_body(content, m.end())
         pos_tokens.append(_drop_portrait_spans(body))
         consumed = end
-    freq_tokens = FREQ_SCAN_RE.findall(content)
     return pos_tokens, freq_tokens
 
 
