@@ -42,6 +42,45 @@ class TextRegressions(unittest.TestCase):
         return self.renderer(mode).render_record('sample',markup('sample',body))
     def link(self,text):return C.sc('a',text,href='?query=sample')
 
+    def test_runon_pos_belongs_to_derivative(self):
+        body = ('<div class="RunOn"><div>air-conditioned</div>'
+                '<span class="lm5pp_POS">adjective</span></div>')
+        record = markup('air conditioning', body)
+        self.assertEqual(C.pos_tags_rules(*C.extract_tags(record)), ('noun', 'n'))
+        rendered = flat(self.render(body))
+        self.assertIn('air-conditioned', rendered)
+        self.assertIn('adjective', rendered)
+        self.assertEqual(C.pos_tags_rules(*C.extract_tags(body)), ('', ''))
+
+    def test_runon_keeps_frequency_and_later_sense_pos(self):
+        body = ('<div class="extra RunOn"><div><span class="lm5pp_POS">adjective</span>'
+                '<span class="FREQ">W2</span></div></div>'
+                '<div class="Sense"><span class="lm5pp_POS">'
+                '<span class="landscape">phrasal verb</span>'
+                '<span class="portrait">adj</span></span></div>')
+        self.assertEqual(C.pos_tags_rules(*C.extract_tags(markup('sample', body))),
+                         ('noun phrasal-v W2', 'n v'))
+
+    def test_vocabulary_box_pos_stays_in_definition(self):
+        body = ('<div class="BoxPanel"><div class="Exponent LDOCEVERSION_new">'
+                'urban <span class="lm5pp_POS">adjective</span>'
+                '<span class="FREQ">S2</span></div></div>')
+        self.assertEqual(C.pos_tags_rules(*C.extract_tags(markup('city', body))),
+                         ('noun S2', 'n'))
+        self.assertIn('urban', flat(self.render(body)))
+
+    def test_referenced_phrase_and_own_phrase_have_different_pos_scope(self):
+        label = ('<span class="lm5pp_POS"><span class="landscape">phrasal verb</span>'
+                 '<span class="portrait">phr v</span></span>')
+        ref = '<span class="REFHWD merge_sense">go ahead</span>'
+        sense = '<div class="newline Sense Subentry" id="ahead__10">{}</div>'
+        parent = '<span class="lm5pp_POS">adverb</span>' + sense.format(ref + label)
+        self.assertEqual(C.pos_tags_rules(*C.extract_tags(parent)), ('adv', 'adv'))
+        self.assertEqual(C.pos_tags_rules(*C.extract_tags(sense.format(label))),
+                         ('phrasal-v', 'v'))
+        mixed = parent + '<div class="bussdictEntry"><div class="Head">' + label + '</div></div>'
+        self.assertEqual(C.pos_tags_rules(*C.extract_tags(mixed)), ('adv phrasal-v', 'adv v'))
+
     def test_contractions_and_continuations(self):
         cases=[(['You’',self.link('re')],'You’re'),
                (['I didn’',self.link('t')],'I didn’t'),

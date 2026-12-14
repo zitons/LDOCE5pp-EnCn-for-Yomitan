@@ -67,9 +67,15 @@ for key, content in C.iter_records(SIDE):
     soup = BeautifulSoup(content, "lxml")
     ref_t, ref_r = set(), set()
     for span in soup.find_all("span", class_="lm5pp_POS"):
+        if span.find_parent(class_=["RunOn", "Exponent"]):
+            continue
         for p in span.find_all("span", class_="portrait"):
             p.decompose()
         txt = re.sub(r"\s+", " ", span.get_text(" ", strip=True)).strip().lower().strip(" .;")
+        sense = span.find_parent(class_="Sense")
+        if txt == "phrasal verb" and sense and any(
+                ref.get_text(strip=True) for ref in sense.find_all(class_="REFHWD", recursive=False)):
+            continue
         for part in [txt] + re.split(r"[,;]", txt):
             part = part.strip(" .()")
             if not part:
