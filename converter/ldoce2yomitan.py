@@ -3374,6 +3374,34 @@ def _drop_portrait_spans(html):
     return "".join(out)
 
 
+def derivative_rules(content):
+    """Yield explicitly labelled RunOn spellings, without inferring inflections."""
+    if "RunOn" not in content or "DERIV" not in content:
+        return
+    for run in lxml_html.document_fromstring(content).find_class("RunOn"):
+        if any("Exponent" in p.classes for p in run.iterancestors()):
+            continue
+        children = [c for c in run if isinstance(c.tag, str)]
+        names = [c for c in children if "DERIV" in c.classes]
+        labels = [c for c in children if "lm5pp_POS" in c.classes]
+        if len(names) != 1 or len(labels) != 1:
+            continue
+        name = strip_invisible(names[0].text_content()).strip().translate(
+            str.maketrans("", "", "·ˈˌ"))
+        label = lxml_html.tostring(labels[0], encoding="unicode", with_tail=False)
+        _, rules = pos_tags_rules(*extract_tags(label))
+        if name and rules:
+            yield name, rules
+
+
+def redirect_rules(word, targets, key_rules, derivatives):
+    # A derivative can occur under several parents. Combine only its own
+    # explicit labels across those pages. Ordinary aliases keep target rules.
+    own = [r for t in targets for r in derivatives.get((t, word), ())]
+    rules = own or [r for t in targets for r in key_rules.get(t, "").split()]
+    return " ".join(dict.fromkeys(rules))
+
+
 def _pos_scan_content(content):
     """Keep the record intact for rendering and frequency extraction."""
     if "lm5pp_POS" not in content or not any(
@@ -3970,6 +3998,7 @@ def _build(input_path, output_dir, staging, stack, mode, revision, test_words,
     generated = []
     rendered_keys = set()
     key_rules = {}
+    derivatives = {}
     freq_meta = {}
     written_exprs = set()
     stats = Counter()
@@ -4066,6 +4095,8 @@ def _build(input_path, output_dir, staging, stack, mode, revision, test_words,
         # keeps first-seen order so the banks stay byte-reproducible.
         key_rules[k] = " ".join(dict.fromkeys(
             (key_rules.get(k) or "").split() + rules.split()))
+        for name, own_rules in derivative_rules(content):
+            derivatives.setdefault((k, name), []).extend(own_rules.split())
         if freq_tokens:
             freq_meta[k] = list(dict.fromkeys(freq_tokens))
         gloss = [{"type": "structured-content",
@@ -4110,8 +4141,7 @@ def _build(input_path, output_dir, staging, stack, mode, revision, test_words,
         if not targets:
             dropped_alias += 1
             continue
-        rules = " ".join(dict.fromkeys(
-            tok for t in targets for tok in (key_rules.get(t) or "").split()))
+        rules = redirect_rules(word, targets, key_rules, derivatives)
         content_gloss = [[t, ["redirect"]] for t in targets]
         term_bank.append([word, "", "non-lemma", rules, REDIRECT_SCORE,
                           content_gloss, sequence, ""])

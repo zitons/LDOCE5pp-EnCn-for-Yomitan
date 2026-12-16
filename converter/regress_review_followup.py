@@ -259,6 +259,31 @@ class PublicationRegressions(unittest.TestCase):
         self.assertTrue(any('CJK' in err for err in caught.exception.errors))
         self.assertEqual(hashlib.sha256(package.read_bytes()).hexdigest(),digest)
 
+    def test_derivative_rule_only_on_its_own_redirect(self):
+        body = ('<div class="RunOn"><span class="DERIV">cathe·ter·ize</span>'
+                '<span class="lm5pp_POS">verb</span></div>')
+        self.records([('catheter', markup('catheter', body)),
+                      ('catheterize', '@@@LINK=catheter'),
+                      ('catheters', '@@@LINK=catheter')])
+        with zipfile.ZipFile(self.invoke()) as z:
+            rules = {r[0]: r[3] for r in json.loads(z.read('term_bank_1.json'))}
+        self.assertEqual(rules, {'catheter': 'n', 'catheterize': 'v', 'catheters': 'n'})
+
+    def test_derivative_uses_only_own_labels_across_multiple_targets(self):
+        targets = ['first', 'second', 'third']
+        parents = {'first': 'v', 'second': 'adv', 'third': 'v n'}
+        forms = {('first', 'word'): ['adj'], ('second', 'word'): ['adj', 'n']}
+        self.assertEqual(C.redirect_rules('word', targets, parents, forms), 'adj n')
+        self.assertEqual(C.redirect_rules('words', targets, parents, forms), 'v adv n')
+
+    def test_ambiguous_derivative_and_untagged_parent(self):
+        body = ('<div class="RunOn"><span class="DERIV">a</span>'
+                '<span class="DERIV">b</span><span class="lm5pp_POS">verb</span></div>')
+        self.assertEqual(list(C.derivative_rules(body)), [])
+        forms = {('parent', 'a'): ['v']}
+        self.assertEqual(C.redirect_rules('a', ['parent'], {'parent': ''}, forms), 'v')
+        self.assertEqual(C.redirect_rules('a', ['other'], {'other': 'n'}, forms), 'n')
+
     def test_successful_build_may_skip_validation(self):
         self.assertTrue(Path(self.invoke(validate=False)).is_file())
 

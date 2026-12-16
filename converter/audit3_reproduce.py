@@ -20,6 +20,7 @@ from ldoce2yomitan import (  # noqa: E402
     TermIndex, LdoceRenderer, classify_record, iter_records, strip_invisible,
     extract_tags, pos_tags_rules, sc, norm_target, sanitize_strings, drop_dups_in_tree, sc_has_text,
     ENTRY_SCORE, REDIRECT_SCORE,
+    derivative_rules, redirect_rules,
 )
 
 SIDE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -128,6 +129,7 @@ alias_targets = {word: resolve_with(word, term_index.exact, prov_fold, prov_norm
                  for word in sample if word in alias_keys and word not in term_index.exact}
 targets_needing_rules = {target for targets in alias_targets.values() for target in targets}
 key_rules = {}
+derivatives = {}
 rebuilt = defaultdict(list)
 empty_renders = 0
 for key, content in iter_records(args.source):
@@ -141,6 +143,8 @@ for key, content in iter_records(args.source):
     tags, rules = pos_tags_rules(pos_tokens, freq_tokens)
     if k in targets_needing_rules:
         key_rules[k] = " ".join(dict.fromkeys(key_rules.get(k, "").split() + rules.split()))
+        for name, own_rules in derivative_rules(content):
+            derivatives.setdefault((k, name), []).extend(own_rules.split())
     if k in want:
         nodes = renderer.render_record(k, content)
         if nodes and sc_has_text(nodes):
@@ -156,8 +160,7 @@ for word, targets in alias_targets.items():
         print("  !! alias no longer resolvable:", repr(word))
         missed_aliases.add(word)
         continue
-    rules = " ".join(dict.fromkeys(
-        tok for t in targets for tok in (key_rules.get(t) or "").split()))
+    rules = redirect_rules(word, targets, key_rules, derivatives)
     rebuilt[word].append([word, "", "non-lemma", rules, REDIRECT_SCORE,
                           [[t, ["redirect"]] for t in targets], 0, ""])
 
