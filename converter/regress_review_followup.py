@@ -34,6 +34,15 @@ def write(path,text):
     assert path.read_bytes()==text.encode('utf-8')
 
 class TextRegressions(unittest.TestCase):
+    def test_group_example_indent_and_register_gap(self):
+        for variant in ('standard', 'compact'):
+            with self.subTest(variant=variant):
+                css = C.generate_css(variant)
+                self.assertRegex(css, r'\[data-sc-class="ld-gramexa"\] > \[data-sc-class="ld-exlist"\],\s*'
+                                      r'\[data-sc-class="ld-colloexa"\] > \[data-sc-class="ld-exlist"\]'
+                                      r'\s*\{\s*margin-left:\s*-1\.1em')
+                self.assertIn('[data-sc-class="ld-pos"] + [data-sc-class="ld-register"] { margin-left:.35em; }', css)
+
     def renderer(self,mode='mono'):
         index=C.TermIndex()
         for word in ('sample','re','t','known','model','kits'):index.add(word)
