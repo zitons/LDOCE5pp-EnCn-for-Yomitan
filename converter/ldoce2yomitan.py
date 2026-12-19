@@ -452,8 +452,7 @@ def is_dropped(cls):
     return bool(cls & DROP_CLASSES) and not (cls & DROP_EXEMPT)
 
 
-# LDOCE frequency band -> rank ceiling ("within the top N"), which is what
-# Yomitan's frequency sorting expects: lower = more frequent.
+# Legacy ranking used by the pinned archive probe only.
 FREQ_VALUE = {"S1": 1000, "W1": 1000, "S2": 2000, "W2": 2000, "S3": 3000, "W3": 3000}
 
 # ---------------------------------------------------------------------------
@@ -3992,7 +3991,6 @@ def _build(input_path, output_dir, staging, stack, mode, revision, test_words,
     rendered_keys = set()
     key_rules = {}
     derivatives = {}
-    freq_meta = {}
     written_exprs = set()
     stats = Counter()
     render_failures = []
@@ -4090,8 +4088,6 @@ def _build(input_path, output_dir, staging, stack, mode, revision, test_words,
             (key_rules.get(k) or "").split() + rules.split()))
         for name, own_rules in derivative_rules(content):
             derivatives.setdefault((k, name), []).extend(own_rules.split())
-        if freq_tokens:
-            freq_meta[k] = list(dict.fromkeys(freq_tokens))
         gloss = [{"type": "structured-content",
                   "content": drop_dups_in_tree(sc("div", nodes, cls="ld"))}]
         term_bank.append([k, "", tags, rules, ENTRY_SCORE, gloss, sequence, ""])
@@ -4147,36 +4143,6 @@ def _build(input_path, output_dir, staging, stack, mode, revision, test_words,
         save_bank(term_bank, file_index)
         print(f"    -> wrote term_bank_{file_index}.json ({len(term_bank)} rows)")
 
-    # ---- term_meta_bank: real frequency metadata ----------------------------
-    # Yomitan reads frequency from its own bank (the importer matches
-    # /^term_meta_bank_(\d+)\.json$/). Without it the package carried no frequency
-    # data at all: the S/W grades existed only as decorative chips, so results
-    # could not be sorted by frequency.
-    freq_rows = 0
-    if freq_meta:
-        meta_rows = []
-        for word, codes in freq_meta.items():
-            for code in codes:
-                value = FREQ_VALUE.get(code)
-                if value is not None:
-                    meta_rows.append([word, "freq",
-                                      {"value": value, "displayValue": code}])
-        # NOTE: the zip is already open at this point (banks are streamed straight
-        # into it), so the meta bank must go through zf.writestr() too -- writing a
-        # plain file on disk would leave it out of the package entirely.
-        # Also: do NOT name the loop variable `start` -- that shadows the build
-        # start time and turns the elapsed-time report into a nonsense number.
-        for offset in range(0, len(meta_rows), TERM_BANK_BATCH):
-            idx = offset // TERM_BANK_BATCH + 1
-            name = f"term_meta_bank_{idx}.json"
-            chunk = meta_rows[offset:offset + TERM_BANK_BATCH]
-            payload = json.dumps(chunk, ensure_ascii=False,
-                                 indent=1 if debug else None,
-                                 separators=None if debug else (",", ":"))
-            save_member(name, payload, loose=keep_json)
-            freq_rows += len(chunk)
-            print(f"    -> wrote {name} ({len(chunk)} rows)")
-
     # ---- metadata ----------------------------------------------------------
     desc_bits = ["Longman Dictionary of Contemporary English 5++ V2.15",
                  f"converter v{VERSION}"]
@@ -4225,7 +4191,6 @@ def _build(input_path, output_dir, staging, stack, mode, revision, test_words,
     print(f"[*] Records scanned: {processed}")
     print(f"[*] Rendered entries: {len(rendered_keys)}")
     print(f"[*] Redirect rows: {alias_rendered} (alias keys: {len(target_map)})")
-    print(f"[*] Frequency rows: {freq_rows}")
     print(f"[*] Empty after render: {stats['empty_records']}")
     print(f"[*] Render errors: {stats['render_errors']}")
     print(f"[*] Query links: live={renderer.stats['links_live']} "
