@@ -159,6 +159,7 @@
 [data-sc-class="ld-gram"] { color:var(--ld-pos) !important; }
 [data-sc-class="ld-geo"] { color:var(--ld-geo); }
 [data-sc-class="ld-register"] { color:var(--ld-reg); }
+[data-sc-class="ld-pos"] + [data-sc-class="ld-register"] { margin-left:.35em; }
 /* Matched to the ORIGINAL, which displays ACTIV as an inline-block chip:
    .ldoceEntry .ACTIV { font-weight:bold; font-style:normal; font-size:80%;
        border:1.5px solid #E08080; color:#E08080; padding:0px 3px;

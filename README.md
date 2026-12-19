@@ -20,7 +20,7 @@
 | 语言 | 双语（英文释义 + 中文翻译/搭配中文）；纯英文版（`_EN`）零 CJK |
 | 词头 | 音标（含英美差异与重音标记）、●●● 核心词等级（悬停提示）、S/W 频次徽标、词性、语法框、词形变化 |
 | 词条内链接 | 1,949,979 条活链，**零悬挂**；4,875 条因源库缺目标而降级 |
-| 频率元数据 | `term_meta_bank`，可在 Yomitan 里**按词频排序** |
+| 词频标签 | 保留朗文 S1–S3、W1–W3 标签，不附带独立词频表 |
 | 排版 | 主题自适应（跟随 Yomitan 的明暗主题，不跟操作系统） |
 | **无样式表可用** | 义项用原生 `<ol><li>`、例句用嵌套 `<ul><li>` —— **Anki 制卡/纯 HTML 导出等没有样式表的环境下仍有列表层级与缩进**；编号和例句标记以内文保留，不依赖 CSS |
 
@@ -133,7 +133,21 @@ python converter/ldoce2yomitan.py -i "extract/LDOCE5++ V 2-15.mdx.txt" \
 | `build_five1_audio2.py` / `build_ode_audio.py` | 从自备 MDX/MDD 构建两组音源 | 构建步骤见 [AUDIO.md](AUDIO.md) |
 | `rebuild_compact.py` / `validate_audio_db.py` | 检查音源、SQLite 完整性和 Hoshi 查询 | 本地成品 6 个音源、0 条索引缺录音 |
 
-内置校验器（每次构建自动跑）：`rows=245933 dangling=0 seq_ok=1`，且
+### 发布前全量校验 Yomitan Schema
+
+使用 Node.js 22 或更高版本，把 [Yomitan 官方扩展](https://github.com/yomidevs/yomitan/releases) 解压到仓库根目录的 `yomitan-ext/`，确保该目录直接包含 `manifest.json`、`lib/validate-schemas.js` 和 `lib/zip.js`。本地验证使用 26.8.24.0。校验离线运行，无需 npm 安装依赖。
+
+在仓库根目录用 PowerShell 执行，按实际构建目录调整路径。
+
+```powershell
+python converter/audit_2026_09_14/test_official_schema.py
+$zips = (Get-ChildItem yomitan_fixed/2026-10-20-group-column/*/*.zip).FullName
+node converter/audit_2026_09_14/official_schema.mjs --output converter/audit_2026_09_14/results/official_all.json @zips
+```
+
+脚本调用扩展自带的 AJV 校验器检查每个包的 index、term 和 tag 全部 JSON。朗文成品还要求 format 3、不含 term_meta 分库、term 和 tag 分库均存在且非空、编号从 1 连续，并拒绝重复文件和未识别的 JSON。失败时退出码非零。报告记录扩展版本、校验器及词典包的 SHA-256 和各分库行数。省略 `--output` 时每包单独生成报告。
+
+该检查独立于每次构建的内置校验。内置校验结果为 `rows=245933 dangling=0 seq_ok=1`，且
 **渲染异常或空记录都会中止发布**（连 `--skip-validation` 也拦）。
 
 ## 目录
