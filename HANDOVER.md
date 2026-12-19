@@ -5,6 +5,39 @@
 
 ---
 
+## 当前工作区补充（2026.12.19 · 审核短语变形规则 + 移除独立词频 + 停发紧凑版）
+
+> ⚠️ **本条为最新状态**。上一正式版为 `v2026.10.19`；当前正在重建 `v2026.12.19` 两个标准包（英汉双解 / 纯英文）。
+
+### 本轮已完成
+1. **词性作用域与派生词规则**（已合入 `main`，PR #21 / #22）：
+   - `4a29015`：派生词跳转优先使用显式标注的派生词词性。
+   - `0195ebc`：恢复搭配组/语法组例句缩进，拉开词性与语体标签间距（`[data-sc-class="ld-pos"] + [data-sc-class="ld-register"] { margin-left:.35em; }`）。
+   - `81c8027`：移除由 S1–S3/W1–W3 换算的独立词频表（`term_meta_bank_*.json`）；同步更新 `official_schema.mjs`、`test_official_schema.py` 与 `FUSHIDICTS_BACKTEST.md`。
+2. **多词短语变形规则 `converter/audited_phrase_rules.json`**：
+   - 仅针对原本**无查词规则**的多词主词头补充 `v_phr` / `n`，**不改显示词性、不改已有规则、不新增别名、不删任何词条**。
+   - 经评估：`ECDICT` 机械标注与 Wiktionary 一致率仅 52.7%，已弃用；本地其他 Yomitan 参考包多词规则为空（仅 LDOCE6 有 33 条增量）。
+   - 当前工作区版本：**6,640 条主词头**（`v_phr` 5,475 / `n` 1,163 / `n v_phr` 2：`ebb and flow`、`fast track`）。
+   - 原则：**按真实词性标注**（专名/品牌/地名/作品名等名词保留 `n`）；存在词性错误或歧义的条目（固定感叹语、问候语、情态动词、连词、介词/副词/代词短语）一律不加变形规则。
+   - 跳转别名守卫 `_redirect_inherits_audited`（`converter/ldoce2yomitan.py`）：仅在所有目标规则一致、首词匹配、首词后至少保留一个非占位实词且按顺序保留核心实词时继承（允许省略括号 `(...)` 内的可选成分）。
+   - 回测参考（早期 6,185 条版本 + 同一守卫，FushiDicts 原生引擎，100,462 条短语例句 + 54,660 次随机点击）：查得率 **72.49% → 82.26%**（新增命中 9,819，零丢失；首词变形 48.1% → 92.9%，末词变形 38.8% → 80.4%）。
+3. **停发紧凑版**：`README.md` 与 `yomitan_fixed/2026-12-19/CHANGELOG.md` 已移除紧凑版入口，后续仅维护和发布标准排版（英汉双解 / 纯英文）。
+4. **独立审核**：已完成两轮独立子代理代码/数据审查；`converter/ldoce2yomitan.py`、`styles.css`、`official_schema.mjs` 通过审查。已知历史遗留：`converter/audit_2026_09_14/package_audit.py` 仍校验旧的 `alias_rules_union` 不变量并硬编码 `2026.09.13`。
+
+### 当前进行中 / 待办
+- **进行中**：并行重建 `yomitan_fixed/2026-12-19/bilingual-standard` 与 `mono-standard`（基于 `6,640` 条规则）。
+- **待办**：
+  1. 重建完成后生成 `SHA256SUMS.txt`、运行 `official_schema.mjs`。
+  2. 派独立子代理全面审查新生成的两个 ZIP 成品。
+  3. 确认无误后清理旧紧凑版目录、提交当前工作区改动（`audited_phrase_rules.json`、`README.md`、`HANDOVER.md`）并推送。
+- **重要文件**：
+  - 规则表：`converter/audited_phrase_rules.json`
+  - 更新日志：`yomitan_fixed/2026-12-19/CHANGELOG.md`
+  - 审核过程产物：`artifacts/pos-audit/`（未入库）
+  - 评测脚本与数据：`artifacts/w1-eval/`（未入库）
+
+---
+
 ## 当前工作区补充（2026.10.23 · TLD 音频库两处致命缺陷，都不是「音质」问题）
 
 > ⚠️ **本条为最新状态**。`yomitan_audio/tld.db` 曾被两次构建 bug 污染，

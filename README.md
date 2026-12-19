@@ -5,14 +5,14 @@
 
 ## 下载词典
 
-最新正式版为 [v2026.10.19](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/tag/v2026.10.19)。
+最新正式版为 [v2026.12.19](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/tag/v2026.12.19)。
 
 | 语言 | 下载 |
 |---|---|
-| 英汉双解 | [下载](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/download/v2026.10.19/LDOCE5pp_Yomitan_2026.10.19.zip) |
-| 纯英文 | [下载](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/download/v2026.10.19/LDOCE5pp_Yomitan_2026.10.19_EN.zip) |
+| 英汉双解 | [下载](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/download/v2026.12.19/LDOCE5pp_Yomitan_2026.12.19.zip) |
+| 纯英文 | [下载](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/download/v2026.12.19/LDOCE5pp_Yomitan_2026.12.19_EN.zip) |
 
-后续版本只发布标准排版（英汉双解 / 纯英文）。
+本版起仅发布标准排版（英汉双解 / 纯英文）。
 
 | | |
 |---|---|
@@ -115,7 +115,7 @@ python converter/ldoce2yomitan.py -i "extract/LDOCE5++ V 2-15.mdx.txt" \
 
 | 脚本 | 作用 | 最近一次结果 |
 |---|---|---|
-| `audit2_schema.py` | 官方 JSON Schema（index / tag / term / **term_meta**） | term-bank 抽样 50,402 行 failures **0** |
+| `audit2_schema.py` | 官方 JSON Schema（index / tag / term） | term-bank 抽样 50,402 行 failures **0** |
 | `audit3_reproduce.py` | 用对应版本的转换器对比抽中词头的所有正文及别名 | 有差异、无法重建或结构检查失败时退出非零 |
 | `audit4_structure.py` | 独立结构扫描（seq、SC 契约、链接/重定向悬挂、CSS 覆盖） | 违规 `NONE`、悬挂 **0**、CSS `missing=[]` |
 | `audit5_headword.py` | 词头污染门禁 | **0 (0.00%)** |
@@ -141,7 +141,7 @@ python converter/ldoce2yomitan.py -i "extract/LDOCE5++ V 2-15.mdx.txt" \
 
 ```powershell
 python converter/audit_2026_09_14/test_official_schema.py
-$zips = (Get-ChildItem yomitan_fixed/2026-10-20-group-column/*/*.zip).FullName
+$zips = (Get-ChildItem yomitan_fixed/2026-12-19/*/*.zip).FullName
 node converter/audit_2026_09_14/official_schema.mjs --output converter/audit_2026_09_14/results/official_all.json @zips
 ```
 
