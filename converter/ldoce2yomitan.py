@@ -3386,11 +3386,73 @@ def derivative_rules(content):
             yield name, rules
 
 
-def redirect_rules(word, targets, key_rules, derivatives):
+_AUDITED_PHRASE_RULES_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "audited_phrase_rules.json")
+_AUDITED_PLACEHOLDERS = frozenset((
+    "sb", "sth", "somebody", "something", "someone", "yourself", "oneself",
+    "your", "one's", "somebody's", "someone's", "etc",
+))
+
+
+def _load_audited_phrase_rules():
+    if not os.path.isfile(_AUDITED_PHRASE_RULES_PATH):
+        return {}
+    with open(_AUDITED_PHRASE_RULES_PATH, "r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str) and v}
+
+
+def _strip_optional_parens(text):
+    prev = None
+    while prev != text:
+        prev = text
+        text = re.sub(r"\([^()]*\)", " ", text)
+    return text
+
+
+def _matches_phrase_skeleton(alias_words, target_groups):
+    if len(alias_words) < 2 or not target_groups:
+        return False
+    if alias_words[0] not in target_groups[0].split("/"):
+        return False
+    if not re.fullmatch(r"[a-z' -]+", " ".join(alias_words)):
+        return False
+    if not (set(alias_words[1:]) - _AUDITED_PLACEHOLDERS):
+        return False
+    i = 0
+    for g in target_groups:
+        parts = set(g.split("/")) - _AUDITED_PLACEHOLDERS
+        if not parts:
+            continue
+        while i < len(alias_words) and alias_words[i] not in parts:
+            i += 1
+        if i == len(alias_words):
+            return False
+        i += 1
+    return True
+
+
+def _redirect_inherits_audited(word, target):
+    """Allow omitting optional (...) parts, but block stripped-down aliases."""
+    alias_words = word.lower().replace("\u2019", "'").split()
+    norm_target_str = target.lower().replace("\u2019", "'")
+    core_groups = _strip_optional_parens(norm_target_str).split()
+    if _matches_phrase_skeleton(alias_words, core_groups):
+        return True
+    full_groups = norm_target_str.replace("(", " ").replace(")", " ").split()
+    return _matches_phrase_skeleton(alias_words, full_groups)
+
+
+def redirect_rules(word, targets, key_rules, derivatives, audited_rules=None):
     # A derivative can occur under several parents. Combine only its own
     # explicit labels across those pages. Ordinary aliases keep target rules.
     own = [r for t in targets for r in derivatives.get((t, word), ())]
     rules = own or [r for t in targets for r in key_rules.get(t, "").split()]
+    if not rules and audited_rules:
+        cand = {audited_rules.get(t, "") for t in targets}
+        if len(cand) == 1 and "" not in cand:
+            if all(_redirect_inherits_audited(word, t) for t in targets):
+                return next(iter(cand))
     return " ".join(dict.fromkeys(rules))
 
 
@@ -3990,6 +4052,10 @@ def _build(input_path, output_dir, staging, stack, mode, revision, test_words,
     generated = []
     rendered_keys = set()
     key_rules = {}
+    audited_phrase_map = _load_audited_phrase_rules()
+    audited_rules = {}
+    audited_main_applied = 0
+    audited_alias_applied = 0
     derivatives = {}
     written_exprs = set()
     stats = Counter()
@@ -4086,6 +4152,10 @@ def _build(input_path, output_dir, staging, stack, mode, revision, test_words,
         # keeps first-seen order so the banks stay byte-reproducible.
         key_rules[k] = " ".join(dict.fromkeys(
             (key_rules.get(k) or "").split() + rules.split()))
+        if not rules and " " in k and k in audited_phrase_map:
+            rules = audited_phrase_map[k]
+            audited_rules[k] = rules
+            audited_main_applied += 1
         for name, own_rules in derivative_rules(content):
             derivatives.setdefault((k, name), []).extend(own_rules.split())
         gloss = [{"type": "structured-content",
@@ -4130,7 +4200,11 @@ def _build(input_path, output_dir, staging, stack, mode, revision, test_words,
         if not targets:
             dropped_alias += 1
             continue
-        rules = redirect_rules(word, targets, key_rules, derivatives)
+        rules = redirect_rules(word, targets, key_rules, derivatives, audited_rules)
+        if rules and not any(key_rules.get(t) for t in targets) and not any(
+            derivatives.get((t, word)) for t in targets
+        ):
+            audited_alias_applied += 1
         content_gloss = [[t, ["redirect"]] for t in targets]
         term_bank.append([word, "", "non-lemma", rules, REDIRECT_SCORE,
                           content_gloss, sequence, ""])
@@ -4139,6 +4213,8 @@ def _build(input_path, output_dir, staging, stack, mode, revision, test_words,
         alias_rendered += 1
         flush_if_full()
     print(f"[*] Redirect rows: {alias_rendered} (dropped unresolvable: {dropped_alias})")
+    print(f"[*] Audited phrase rules: main={audited_main_applied}, "
+          f"redirects={audited_alias_applied}")
     if term_bank:
         save_bank(term_bank, file_index)
         print(f"    -> wrote term_bank_{file_index}.json ({len(term_bank)} rows)")

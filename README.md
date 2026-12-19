@@ -7,12 +7,12 @@
 
 最新正式版为 [v2026.10.19](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/tag/v2026.10.19)。
 
-| 语言 | 标准排版 | 紧凑排版 |
-|---|---|---|
-| 英汉双解 | [下载](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/download/v2026.10.19/LDOCE5pp_Yomitan_2026.10.19.zip) | [下载](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/download/v2026.10.19/LDOCE5pp_Yomitan_2026.10.19_compact.zip) |
-| 纯英文 | [下载](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/download/v2026.10.19/LDOCE5pp_Yomitan_2026.10.19_EN.zip) | [下载](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/download/v2026.10.19/LDOCE5pp_Yomitan_2026.10.19_compact_EN.zip) |
+| 语言 | 下载 |
+|---|---|
+| 英汉双解 | [下载](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/download/v2026.10.19/LDOCE5pp_Yomitan_2026.10.19.zip) |
+| 纯英文 | [下载](https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/download/v2026.10.19/LDOCE5pp_Yomitan_2026.10.19_EN.zip) |
 
-同一种语言的两个包使用相同的词条内容。紧凑版把例句译文放在同一行，收起的附加面板并排显示。
+后续版本只发布标准排版（英汉双解 / 纯英文）。
 
 | | |
 |---|---|
@@ -74,7 +74,7 @@ python converter/ldoce2yomitan.py \
   -o yomitan_full -m mono --revision local
 ```
 
-增加 `--css-variant compact` 可用紧凑排版。重建已发布的版本时，请使用对应的版本标签。
+重建已发布的版本时，请使用对应的版本标签。
 原始 `.mdx`、`.mdd` 和解包文本由本地提供。
 自己准备时用 `mdict-utils` 解包 `.mdx`，并把 `LDOCE5pp_config.ini` 一类的
 同目录文件放好。约 15 分钟一趟（单进程）。
