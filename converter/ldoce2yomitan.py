@@ -60,10 +60,11 @@ CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 # Source classes holding the Chinese side of a bilingual label. render_inline_node
 # drops these in mono mode; every *flattening* reader of a label must do the same
 # (see LdoceRenderer._label_text, audit A5).
-ZH_CLASSES = frozenset({"cn_txt", "cn_txt_ext"})
+ZH_CLASSES = frozenset({"cn_txt", "cn_txt_ext", "cn_topic"})
 # Remove only recognized Chinese translations of NOT in mono usage examples.
 # Leave other unmarked CJK for validation rather than silently deleting content.
 MONO_USAGE_NOTE_RE = re.compile(r"\bNOT\s*" + CJK_RE.pattern + r"+\s*")
+FULLWIDTH_PUNCT_MONO_MAP = str.maketrans({"，": ", ", "：": ": ", "、": ", "})
 CONTRACTION_TAIL_RE = re.compile(r"^(?:[dstm]|ll|re|ve)(?:\b|$)", re.IGNORECASE)
 NEGATIVE_CONTRACTION_TAIL_RE = re.compile(r"^n['\u2019]t(?:\b|$)", re.IGNORECASE)
 E_STEM_RE = re.compile(r"[A-Za-z]+e$")
@@ -313,7 +314,7 @@ DROP_CLASSES = {
     "hideOnAmp", "speaker", "brefile", "amefile", "exafile", "fa",
     "fa-volume-up", "LDOCEVERSIONLOGO_new", "LDOCEVERSIONLOGO_5",
     "LDOCE5pp-image-small", "imagerelated", "ldoce-show-image", "ldoce4img",
-    "ldoce4page", "piccal", "PICCAL", "asset_intro",
+    "ldoce4page", "piccal", "PICCAL", "asset_intro", "FIELD", "FIELDXX",
 }
 
 UNWRAP_CLASSES = {
@@ -323,7 +324,7 @@ UNWRAP_CLASSES = {
     "mini", "span", "div", "a", "lm5ppbody", "entry_content", "dictionary",
     "dictentry", "dictlink", "newline", "english", "merge_sense",
     "cross_sense", "landscape", "portrait", "refsensenum", "frequent",
-    "comma", "SUFFIX",
+    "comma", "SUFFIX", "Tail", "Error",
 }
 
 INLINE_MAP = {
@@ -362,6 +363,7 @@ INLINE_MAP = {
     "THESPROPFORM": ("ld-propform", {}),
     "REFSENSE":   ("ld-sup", {}),
     "TITLE":      ("ld-grouptitle", {}),
+    "warning":    ("ld-warn", {}),
 }
 
 CHIP_MAP = {
@@ -370,8 +372,6 @@ CHIP_MAP = {
     "GRAM": "ld-gram",
     "GEO": "ld-geo",
     "REGISTERLAB": "ld-register",
-    "FIELD": "ld-field",
-    "FIELDXX": "ld-fieldxx",
     "ACTIV": "ld-act",
     "_ACTIV": "ld-act",
     "_ACTIV_": "ld-act",
@@ -721,26 +721,17 @@ BLOCK_BOTTOM_MARGIN = {
 # ---------------------------------------------------------------------------
 UA_MARKER_OFF = {"listStyleType": "none"}
 SEMANTIC_INLINE_STYLES = {
-    "ld-gram":  {"color": "DodgerBlue"},
-    "ld-pos":   {"color": "DodgerBlue"},
-    "ld-defcn": {"color": "green"},
-    "ld-excn":  {"color": "green"},
-    "ld-field": {"color": "green", "fontWeight": "bold"},
+    # No hardcoded colours here: static green (#008000) measured 2.72:1 on Anki
+    # dark (#2c2c2c) and 3.25:1 on Yomitan dark (#1e1e1e), and DodgerBlue
+    # measured 3.24:1 on white (pixel-audit P0-6). Structural weights/italics
+    # survive on no-CSS hosts while text colour inherits the host theme safely.
     "ld-act":   {"fontWeight": "bold"},
     "ld-refhwd": {"fontWeight": "bold"},
     "ld-colloin": {"fontWeight": "bold"},
     "ld-collo": {"fontWeight": "bold"},
     "ld-nodew": {"fontWeight": "bold"},
-    "ld-grouptitle": {"color": "green", "fontWeight": "bold"},
-    "ld-exagroup-title": {"color": "green", "fontWeight": "bold"},
-    # NOTE: every value below must either EQUAL its class rule in generate_css(),
-    # or have that rule marked !important -- an inline declaration beats an author
-    # rule, so a differing value silently overrides the theme palette. That is
-    # exactly what happened to green/DodgerBlue: with the stylesheet loaded, dark
-    # Chinese definitions fell from ~6.5:1 to 3.245:1 contrast (audit R3). Each
-    # entry here is paired with an !important counterpart in generate_css().
-    # ld-wf-root used to carry a bold fallback with no counterpart at all and was
-    # removed for the same reason.
+    "ld-grouptitle": {"fontWeight": "bold"},
+    "ld-exagroup-title": {"fontWeight": "bold"},
     "ld-wf-pos": {"fontStyle": "italic"},
 }
 
@@ -863,11 +854,41 @@ def separate_head_atoms(nodes):
     A plain-text node followed by an atom is separated as well; text immediately
     followed by glue (the headword) is left alone.
     """
+    def _first_leaf_text(n):
+        if isinstance(n, str):
+            return n
+        if isinstance(n, list):
+            for x in n:
+                t = _first_leaf_text(x)
+                if t:
+                    return t
+            return ""
+        if isinstance(n, dict):
+            return _first_leaf_text(n.get("content", ""))
+        return ""
+
+    def _last_leaf_text(n):
+        if isinstance(n, str):
+            return n
+        if isinstance(n, list):
+            for x in reversed(n):
+                t = _last_leaf_text(x)
+                if t:
+                    return t
+            return ""
+        if isinstance(n, dict):
+            return _last_leaf_text(n.get("content", ""))
+        return ""
+
     def ends_with_space(n):
-        return isinstance(n, str) and n.endswith((" ", "\u00a0"))
+        return _last_leaf_text(n).endswith((" ", "\u00a0"))
 
     def starts_with_space(n):
-        return isinstance(n, str) and n.startswith((" ", "\u00a0"))
+        return _first_leaf_text(n).startswith((" ", "\u00a0"))
+
+    def starts_with_tight_punct(n):
+        ft = _first_leaf_text(n)
+        return bool(ft) and ft[0] in ",;:.)"
 
     out = []
     for idx, node in enumerate(nodes):
@@ -876,8 +897,9 @@ def separate_head_atoms(nodes):
             continue
         nxt = nodes[idx + 1]
         # an existing separator already provides the gap (' · ' between
-        # inflection forms, or a whitespace-only text node)
-        if ends_with_space(node) or starts_with_space(nxt):
+        # inflection forms, or a whitespace-only text node), and punctuation-
+        # leading atoms (e.g. ld-lexvar ', Abo') attach directly to the prior atom
+        if ends_with_space(node) or starts_with_space(nxt) or starts_with_tight_punct(nxt):
             continue
         if isinstance(node, str):
             # non-empty text followed by an atom needs a separator
@@ -898,11 +920,12 @@ def separate_head_atoms(nodes):
 # comment there): real data peaks at 11 ('like' = 7 POS + 4 frequency codes), so
 # any truncation loses metadata. validate_package() reports rows above this
 # threshold so genuine data drift stays visible. Re-derive with _cap_choose.py.
-TAG_LIMIT = 8
+TAG_LIMIT = 11
 
 BLOCK_MAP = [
     ("Sense", "ld-sense"),
     ("Subsense", "ld-subsense"),
+    ("ErrorBox", "ld-errorbox"),
     ("Subentry", "ld-sense"),
     ("SubEntry", "ld-sense"),
     ("PhrVbEntry", "ld-phrventry"),
@@ -918,7 +941,6 @@ BLOCK_MAP = [
     ("SpokenSect", "ld-spokensect"),
     ("Hint", "ld-hint"),
     ("dont_say", "ld-dontsay"),
-    ("warning", "ld-warn"),
     ("GOODEXA", "ld-ex-good"),
     ("BADEXA", "ld-ex-bad"),
     ("topics_container", "ld-topics"),
@@ -1206,7 +1228,15 @@ class LdoceRenderer:
 
     def _content_text(self, text):
         text = sc_text(text)
-        return MONO_USAGE_NOTE_RE.sub("NOT ", text) if self.mode == "mono" else text
+        if self.mode == "mono":
+            text = MONO_USAGE_NOTE_RE.sub("NOT ", text)
+            text = text.replace("NOT  ", "NOT ")
+            # Clean stray full-width CJK punctuation leaked outside cn_txt in mono
+            if text.strip() == "。":
+                return ""
+            if any(ch in text for ch in "，：、"):
+                text = text.translate(FULLWIDTH_PUNCT_MONO_MAP)
+        return text
 
     def _children_blocks(self, el):
         nodes = []
@@ -1223,6 +1253,24 @@ class LdoceRenderer:
                 continue
             nodes.extend(self.render_element(child))
         nodes = merge_adjacent_text(nodes)
+        # P2-2: merge continuation ld-syn (", shut", ", phone") into preceding
+        # ld-syn at EVERY container level (Sense, Subsense, PhrVbEntry, etc.).
+        if len(nodes) >= 2:
+            merged_syn = []
+            for node in nodes:
+                cls = (node.get("data") or {}).get("class") if isinstance(node, dict) else None
+                if cls == "ld-syn" and merged_syn and isinstance(merged_syn[-1], dict) \
+                        and (merged_syn[-1].get("data") or {}).get("class") == "ld-syn":
+                    txt = self._node_plain_text(node).lstrip()
+                    if txt.startswith((",", ";")):
+                        prev_c = merged_syn[-1].get("content")
+                        cur_c = node.get("content")
+                        prev_list = list(prev_c) if isinstance(prev_c, list) else ([prev_c] if prev_c is not None else [])
+                        cur_list = list(cur_c) if isinstance(cur_c, list) else ([cur_c] if cur_c is not None else [])
+                        merged_syn[-1]["content"] = merge_adjacent_text(prev_list + cur_list)
+                        continue
+                merged_syn.append(node)
+            nodes = merged_syn
         # Native list semantics: wrap runs of senses / examples into <ol>/<ul>.
         #
         # This is the ONE place that sees the direct children of every parent, so
@@ -1241,6 +1289,10 @@ class LdoceRenderer:
         if self._drop_translation(el, cls):
             return []
         if is_dropped(cls) or el.name in DROP_TAGS:
+            return []
+        # Original LM5style.css: `* [type=phrv] { display: none; }` (48 hidden
+        # phrasal-verb duplicate entries in bussdict).
+        if el.get("type") == "phrv":
             return []
         if "portrait" in cls:
             parent = el.parent
@@ -1266,7 +1318,8 @@ class LdoceRenderer:
             return [self.render_inflections(el)]
         forced = cls & BLOCK_TOKENS
         if forced:
-            return [self.render_block_by_token(el, self._first_forced(forced))]
+            blk = self.render_block_by_token(el, self._first_forced(forced))
+            return [blk] if blk is not None else []
         if "wordfams" in cls or cls & PANEL_CLASSES or "etym" in cls or "assetlink" in cls \
                 or "asset" in cls:
             return self.render_div(el, cls)
@@ -1342,6 +1395,18 @@ class LdoceRenderer:
         if panel_cls:
             if cls & PANEL_SKIP_CLASSES:
                 return []
+            # Skip static `style="display: none"` duplicate boxes (e.g. GramBox)
+            # when a non-hidden sibling box of the same class exists.
+            raw_style = el.get("style") or ""
+            if re.search(r"display\s*:\s*none", raw_style, re.I):
+                parent = el.parent
+                if parent is not None and any(
+                    s is not el and isinstance(s, Tag)
+                    and (classes_of(s) & panel_cls)
+                    and not re.search(r"display\s*:\s*none", s.get("style") or "", re.I)
+                    for s in parent.children
+                ):
+                    return []
             box = self.render_box(el, sorted(panel_cls)[0])
             return [box] if box else []
         if "wordfams" in cls:
@@ -1367,7 +1432,26 @@ class LdoceRenderer:
             inner = self._children_blocks(el)
             if self._is_online_entry(el) and sc_has_text(inner):
                 return [self._online_panel(inner)]
+            # Business Dictionary (`.dictentry.bussdict`): hidden by default in
+            # original LM5style.css (`.bussdict, .corpus { display: none; }`) and
+            # toggled via `.bussdictegg`. Collapse under a labelled panel when a
+            # real main `.ldoceEntry` exists (ignoring Online/bussdict entries).
+            if "bussdict" in cls and sc_has_text(inner):
+                root_anc = el
+                while root_anc.parent is not None and isinstance(root_anc.parent, Tag):
+                    root_anc = root_anc.parent
+                has_main = any(
+                    cand.find_parent(class_=("LDOCEVERSION_new", "bussdict")) is None
+                    for cand in root_anc.find_all(class_="ldoceEntry")
+                )
+                return [self._bussdict_panel(inner, open_by_default=not has_main)]
             return inner
+        if "cn_txt" in cls or "cn_txt_ext" in cls:
+            inner = self._children_blocks(el)
+            return [sc("div", inner, cls="ld-zh", lang="zh")] if sc_has_text(inner) else []
+        if "warning" in cls:
+            inner = self._children_blocks(el)
+            return [sc("span", inner, cls="ld-warn")] if sc_has_text(inner) else []
         if "Head" in cls and "frequent" in cls:
             return [self.render_head(el)]
         if "Inflections" in cls:
@@ -1379,7 +1463,8 @@ class LdoceRenderer:
             return [self.render_head(el)]
         forced = cls & BLOCK_TOKENS
         if forced:
-            return [self.render_block_by_token(el, self._first_forced(forced))]
+            blk = self.render_block_by_token(el, self._first_forced(forced))
+            return [blk] if blk is not None else []
         inner = self._children_blocks(el)
         if not inner:
             return []
@@ -1391,10 +1476,10 @@ class LdoceRenderer:
         scname = BLOCK_SCNAME.get(token) or "ld-block"
         if token in ("SECHEADING", "HEADING", "boxheader", "spokensectheader"):
             text = self._label_text(el)
-            return sc("div", [text], cls=scname) if text else sc("div", [], cls="ld-empty")
+            return sc("div", [text], cls=scname) if text else None
         inner = self._children_blocks(el)
         if not inner:
-            return sc("div", [], cls="ld-empty")
+            return None
         cls = classes_of(el)
         node_cls = scname
         if "cross_sense" in cls:
@@ -1402,6 +1487,8 @@ class LdoceRenderer:
         elif "merge_sense" in cls:
             node_cls = "ld-sense-merge"
         is_sense = node_cls.startswith("ld-sense")
+        if is_sense or node_cls == "ld-subsense":
+            inner = self._cleanup_sense_children(inner)
         marker = SCHEME_B_MARKERS.get(node_cls)
         if marker:
             inner = [sc("span", marker, cls="ld-mark")] + list(inner)
@@ -1415,6 +1502,47 @@ class LdoceRenderer:
                 node_cls += " ld-sense-n"
             return sc("li", inner, cls=node_cls)
         return sc("div", inner, cls=node_cls)
+
+    @staticmethod
+    def _node_plain_text(node):
+        if isinstance(node, str):
+            return node
+        if isinstance(node, list):
+            return "".join(LdoceRenderer._node_plain_text(x) for x in node)
+        if isinstance(node, dict):
+            return LdoceRenderer._node_plain_text(node.get("content", ""))
+        return ""
+
+    def _cleanup_sense_children(self, inner):
+        """Deduplicate same-sense ld-act (+ paired ld-actcn) chips & picture xrefs."""
+        out = []
+        seen_acts = set()
+        seen_pics = set()
+        drop_next_actcn = False
+        for node in inner:
+            cls = (node.get("data") or {}).get("class") if isinstance(node, dict) else None
+            if drop_next_actcn and cls == "ld-actcn":
+                drop_next_actcn = False
+                continue
+            drop_next_actcn = False
+            # P1-5: deduplicate identical ld-act pills inside the same sense (e.g. do, board)
+            if cls == "ld-act":
+                txt = self._node_plain_text(node).strip().upper()
+                if txt in seen_acts:
+                    drop_next_actcn = True
+                    continue
+                seen_acts.add(txt)
+            # P2-3: deduplicate repeated "see picture of/at <word>" lines in same sense (e.g. ring)
+            if cls == "ld-crossref":
+                ptxt = re.sub(r"\s+", " ", self._node_plain_text(node)).strip()
+                pm = re.search(r"see\s+picture\s+(?:of|at)\s+(?:见图\s*)?([A-Za-z][A-Za-z0-9\s'-]+)$", ptxt, re.I)
+                if pm:
+                    pkey = pm.group(1).strip().casefold()
+                    if pkey in seen_pics:
+                        continue
+                    seen_pics.add(pkey)
+            out.append(node)
+        return out
 
     # -- semantic blocks ----------------------------------------------------
 
@@ -1449,8 +1577,12 @@ class LdoceRenderer:
                         # They also need different styling: a syllable dot is a grey
                         # separator, a stress mark is part of the headword and must
                         # inherit its colour with no padding (see generate_css).
-                        target.append(sc("span", sep,
-                                         cls="ld-hyp" if sep == "\u00b7" else "ld-stress"))
+                        # Append \u200b after U+00B7 so ultra-long hyphenated headwords
+                        # break cleanly at syllable boundaries on 390px mobile (P0-5).
+                        if sep == "\u00b7":
+                            target.append(sc("span", "\u00b7\u200b", cls="ld-hyp"))
+                        else:
+                            target.append(sc("span", sep, cls="ld-stress"))
                     elif "HOMNUM" in ccls:
                         text = sc_text(ch.get_text("", strip=True))
                         if text:
@@ -1485,6 +1617,13 @@ class LdoceRenderer:
                 out.append(sc("span", merged, cls="ld-hwd-wrap"))
             hwd_nodes.clear()
 
+        head_cls = classes_of(el)
+        has_suppressed_lexvar = "suppressedLEXVAR" in head_cls and any(
+            isinstance(c, Tag) and "suppressed" in classes_of(c) for c in el.children
+        )
+        saw_suppressed_hwd = False
+        deferred_index_hwds = []
+
         for child in el.children:
             if isinstance(child, NavigableString):
                 text = sc_text(str(child))
@@ -1496,13 +1635,33 @@ class LdoceRenderer:
             cls = classes_of(child)
             if self._drop_translation(child, cls):
                 continue
+            # Original LM5style.css L1241: `.Head.suppressedLEXVAR .suppressed`
+            # is the primary natural-order headword (e.g. "the $64,000 question",
+            # "Hank Aaron"), while `.HWD` beside it is the secondary index form
+            # (4,813 entries, pixel-audit P0-3). Pre-check prevents gluing when
+            # HWD precedes .suppressed in source DOM.
+            if has_suppressed_lexvar and "suppressed" in cls:
+                parts = []
+                hwd_collect(child, parts)
+                if parts or child.get_text("", strip=True):
+                    if saw_suppressed_hwd:
+                        hwd_nodes.append(" ")
+                    hwd_nodes.append(sc("span", parts or [sc_text(child.get_text("", strip=True))],
+                                        cls="ld-hwd"))
+                    saw_suppressed_hwd = True
+                continue
             if is_dropped(cls):
                 continue
             if "HWD" in cls:
-                parts = []
-                hwd_collect(child, parts)
-                hwd_nodes.append(sc("span", parts or [sc_text(child.get_text("", strip=True))],
-                                    cls="ld-hwd"))
+                if has_suppressed_lexvar:
+                    idx_txt = sc_text(child.get_text("", strip=True))
+                    if idx_txt:
+                        deferred_index_hwds.append(idx_txt)
+                else:
+                    parts = []
+                    hwd_collect(child, parts)
+                    hwd_nodes.append(sc("span", parts or [sc_text(child.get_text("", strip=True))],
+                                        cls="ld-hwd"))
             elif "HOMNUM" in cls:
                 text = sc_text(child.get_text("", strip=True))
                 if text:
@@ -1538,9 +1697,12 @@ class LdoceRenderer:
                 prev_is_pron = bool(out) and isinstance(out[-1], dict) \
                     and (out[-1].get("data") or {}).get("class") in (
                         "ld-pron", "ld-pron-amevar")
-                if pron_text and prev_is_pron and raw[:1].isspace():
-                    pron_text = " " + pron_text
-                if pron_text:
+                if prev_is_pron and raw[:1].isspace():
+                    pron_text = " " + pron_text.lstrip()
+                else:
+                    pron_text = pron_text.lstrip()
+                # Skip empty slash-only pronunciation shells (e.g. " //", 192 instances)
+                if pron_text and pron_text.strip(" /\t"):
                     flush_hwd()
                     pron_cls = "ld-pron-amevar" if "AMEVARPRON" in cls else "ld-pron"
                     out.append(sc("span", pron_text, cls=pron_cls))
@@ -1601,6 +1763,8 @@ class LdoceRenderer:
                         # ~40% extra build time in the first version.
                         inner = [sc_text(child.get_text(" ", strip=True))]
                     if sc_has_text(inner):
+                        if chip_cls == "ld-lexvar" and isinstance(inner[-1], str):
+                            inner[-1] = re.sub(r"\s*\)$", "\u2060)", inner[-1])
                         flush_hwd()
                         out.append(sc("span", inner, cls=chip_cls,
                                       title=strip_invisible(child.get("title") or "") or None))
@@ -1612,6 +1776,9 @@ class LdoceRenderer:
                     flush_hwd()
                     out.append(text)
         flush_hwd()
+        if deferred_index_hwds:
+            for idx_txt in deferred_index_hwds:
+                out.append(sc("span", f"({idx_txt})", cls="ld-gloss"))
         # Portable separation between the head atoms.
         #
         # Everything that visually separates the chips of a head (pronunciation,
@@ -1736,6 +1903,27 @@ class LdoceRenderer:
             details["open"] = True
         return details
 
+    def _bussdict_panel(self, body, open_by_default=False):
+        """Business Dictionary panel for `.dictentry.bussdict`.
+
+        Original LM5style.css hides `.bussdict` alongside `.corpus` by default
+        and reveals it via `.bussdictegg`. Collapsing when a main `.ldoceEntry`
+        exists prevents naked entry duplication (e.g. `bankable`, `ex`,
+        `corporate`), while business-only headwords default open.
+        """
+        summary = [sc("span", "Business Dictionary", cls="ld-panel-title")]
+        if self.mode == "bilingual":
+            summary.append(sc("span", "商务英语", cls="ld-panel-title-zh", lang="zh"))
+        details = sc(
+            "details",
+            [sc("summary", summary, cls="ld-panel-sum"),
+             sc("div", body, cls="ld-panel-body")],
+            cls="ld-panel-buss",
+        )
+        if self.open_panels or open_by_default:
+            details["open"] = True
+        return details
+
     INFL_FORM_CLASSES = {
         "PLURALFORM", "PASTTENSE", "PASTPART", "PRESPART", "T3PERSSING",
         "PTandPP", "PTandPPX", "PRESPARTX", "T3PERSSINGX", "FULLFORM",
@@ -1766,15 +1954,20 @@ class LdoceRenderer:
             if nodes and nodes[-1] != self.INFL_SEP:
                 nodes.append(self.INFL_SEP)
 
-        def push_form(raw):
+        def push_form(raw, after_label=False):
             text = sc_text(raw).strip("() ")
             text = re.sub(r"\s+", " ", text)
+            first = True
             for part in re.split(r"[,;]", text):
                 part = part.strip(" ,;.")
                 if part and part not in seen:
                     seen.add(part)
-                    push_sep()
+                    if first and after_label and nodes:
+                        nodes.append(" ")
+                    else:
+                        push_sep()
                     nodes.append(sc("span", part, cls="ld-infl-form"))
+                    first = False
 
         def push_annot(raw, cls_name):
             # ",;." as well as the brackets: a LINKWORD can carry the list
@@ -1841,7 +2034,7 @@ class LdoceRenderer:
                 for lab in labels:
                     push_annot(lab, "ld-infl-lab")
                 if form:
-                    push_form(form)
+                    push_form(form, after_label=bool(labels))
                 continue
             if "GEO" in cls:
                 push_annot(self._no_portrait_text(child), "ld-infl-region")
@@ -1865,7 +2058,7 @@ class LdoceRenderer:
                 # same way. push_sep() already inserts a separator between forms,
                 # so only the intra-pronunciation gap is restored here.
                 raw = child.get_text("", strip=False)
-                pron = sc_text(raw)
+                pron = sc_text(raw).strip()
                 # Same rule as the head path: restore the leading space only when
                 # the PREVIOUS node is itself a pronunciation segment -- never on
                 # the first segment of a form's pronunciation.
@@ -1874,7 +2067,13 @@ class LdoceRenderer:
                 if pron and prev_is_pron and raw[:1].isspace():
                     pron = " " + pron
                 if pron:
-                    push_sep()
+                    # Pron belongs directly to the preceding inflected form:
+                    # separate with a plain space instead of ' · ' (pixel-audit P1-3).
+                    if nodes and isinstance(nodes[-1], dict) \
+                            and (nodes[-1].get("data") or {}).get("class") == "ld-infl-form":
+                        nodes.append(" ")
+                    else:
+                        push_sep()
                     nodes.append(sc("span", pron, cls="ld-infl-pron"))
                 continue
             if "LINKWORD" in cls or "italic" in cls:
@@ -1888,7 +2087,7 @@ class LdoceRenderer:
                         for lab in labels:
                             push_annot(lab, "ld-infl-lab")
                         if form:
-                            push_form(form)
+                            push_form(form, after_label=bool(labels))
         if not nodes:
             text = sc_text(text_no_portrait(el)).strip()
             if text:
@@ -1946,8 +2145,8 @@ class LdoceRenderer:
         else:
             flavor = "ld-ex"
         out = list(en_nodes) + cn_nodes
-        if not out:
-            return sc("div", [], cls="ld-empty")
+        if not sc_has_text(out):
+            return None
         # Scheme B: also write the leading marker into the content. With a
         # stylesheet present the ld-mark span is display:none and the ::before
         # rule draws the character, so the visual result is unchanged; a host with
@@ -2038,6 +2237,14 @@ class LdoceRenderer:
         if got:
             return got if self.mode == "bilingual" else (got[0], None)
         if raw:
+            # P2-4: normalize 'GRAMMAR: ...' / 'USAGE: ...' sub-headed boxes (incl. full-width '：')
+            pm = re.match(r"^(GRAMMAR|USAGE)\s*[:：]\s*(.+)$", raw, re.I)
+            if pm:
+                kind = pm.group(1).upper()
+                rest = pm.group(2).strip()
+                en_t = ("Grammar: " if kind == "GRAMMAR" else "Usage: ") + rest
+                zh_t = ("语法" if kind == "GRAMMAR" else "用法说明") if self.mode == "bilingual" else None
+                return en_t, zh_t
             return raw, None
         got = PANEL_FALLBACK_TITLES.get(panel_token)
         if got:
@@ -2098,21 +2305,31 @@ class LdoceRenderer:
         if self.mode == "mono":
             title_zh = None
         groups = []
-        orphan = False
+        seen_group_sigs = set()
+        orphan_els = []
         for el in els:
             sub = el.find_all("span", class_="exaGroup", recursive=False)
             if not sub:
-                orphan = True
+                orphan_els.append(el)
                 continue
             for group in sub:
                 node = self.render_exa_group(group)
                 if node:
+                    sig = re.sub(r"\s+", " ", self._node_plain_text(node)).strip().casefold()
+                    if sig and sig in seen_group_sigs:
+                        continue
+                    if sig:
+                        seen_group_sigs.add(sig)
                     groups.append(node)
-        if orphan:
-            for el in els:
-                inner = merge_adjacent_text(self._children_blocks(el))
-                if sc_has_text(inner):
-                    groups.append(sc("div", inner, cls="ld-exagroup"))
+        for el in orphan_els:
+            inner = merge_adjacent_text(self._children_blocks(el))
+            if sc_has_text(inner):
+                sig = re.sub(r"\s+", " ", self._node_plain_text(inner)).strip().casefold()
+                if sig and sig in seen_group_sigs:
+                    continue
+                if sig:
+                    seen_group_sigs.add(sig)
+                groups.append(sc("div", inner, cls="ld-exagroup"))
         if not groups:
             return []
         summary = [sc("span", title_en, cls="ld-panel-title")]
@@ -2304,13 +2521,17 @@ class LdoceRenderer:
             if is_dropped(cls) or "asset_intro" in cls or "Head" in cls:
                 continue
             if "Sense" in cls:
+                s_nodes = []
                 for inner_el in child.children:
                     if isinstance(inner_el, Tag):
-                        nodes.extend(self.render_element(inner_el))
+                        s_nodes.extend(self.render_element(inner_el))
                     elif isinstance(inner_el, NavigableString):
                         text = sc_text(str(inner_el))
                         if text:
-                            nodes.append(text)
+                            s_nodes.append(text)
+                s_nodes = merge_adjacent_text(s_nodes)
+                if sc_has_text(s_nodes):
+                    nodes.append(sc("div", s_nodes, cls="ld-para"))
                 continue
             nodes.extend(self.render_element(child))
         nodes = merge_adjacent_text(nodes)
@@ -2398,10 +2619,11 @@ class LdoceRenderer:
             return [sc("span", inner, cls="ld-zh", lang="zh")] if sc_has_text(inner) else []
         if "HYP" in cls:
             # Same split as render_head's hwd_collect: HYP may hold a syllable dot
-            # or a stress mark, and they need different styling. (Was mapped
-            # unconditionally to ld-hyp in INLINE_MAP.)
+            # or a stress mark, and they need different styling.
             sep = sc_text(el.get_text("", strip=True)) or "\u00b7"
-            return [sc("span", sep, cls="ld-hyp" if sep == "\u00b7" else "ld-stress")]
+            if sep == "\u00b7":
+                return [sc("span", "\u00b7\u200b", cls="ld-hyp")]
+            return [sc("span", sep, cls="ld-stress")]
         chip = None
         for token in CHIP_PRIORITY:
             if token in cls:
@@ -2411,6 +2633,11 @@ class LdoceRenderer:
             inner = self._children_blocks(el)
             if not sc_has_text(inner):
                 return []
+            # P2-1: clean spacing before closing ')' inside ld-lexvar and attach
+            # Word Joiner (U+2060) so ')' never wraps orphaned onto the next line.
+            if chip == "ld-lexvar" and inner:
+                if isinstance(inner[-1], str):
+                    inner[-1] = re.sub(r"\s*\)$", "\u2060)", inner[-1])
             lang = "zh" if chip == "ld-actcn" else None
             title = strip_invisible(el.get("title") or "") or None
             return [sc("span", inner, cls=chip, lang=lang, title=title)]
@@ -2466,7 +2693,32 @@ class LdoceRenderer:
         resolved = self.terms.resolve(target)
         if resolved:
             self.stats["links_live"] += 1
-            return [sc("a", inner, href=f"?query={quote(resolved, safe='')}&wildcards=off")]
+            # R2-P0-1: hoist leading/trailing whitespace outside <a> so underlines
+            # never extend over spaces and dbl-spaces don't form (46,870 instances).
+            lead = trail = ""
+            if isinstance(inner, list) and inner:
+                if isinstance(inner[0], str):
+                    m = re.match(r"^(\s+)(.*)$", inner[0], re.S)
+                    if m:
+                        lead, inner[0] = " ", m.group(2)
+                        if not inner[0]:
+                            inner.pop(0)
+                if inner and isinstance(inner[-1], str):
+                    m = re.match(r"^(.*?)(\s+)$", inner[-1], re.S)
+                    if m:
+                        inner[-1], trail = m.group(1), " "
+                        if not inner[-1]:
+                            inner.pop()
+            if not sc_has_text(inner):
+                return []
+            a_node = sc("a", inner, href=f"?query={quote(resolved, safe='')}&wildcards=off")
+            res = []
+            if lead:
+                res.append(lead)
+            res.append(a_node)
+            if trail:
+                res.append(trail)
+            return res
         self.stats["links_dead"] += 1
         if "defRef" in cls or "crossRef" in cls or "Thesref" in cls:
             return [sc("span", inner, cls="ld-xref-dead")]
@@ -2501,7 +2753,11 @@ class LdoceRenderer:
             inner = merge_adjacent_text(self._children_blocks(el))
         if not sc_has_text(inner):
             return []
-        return [sc("div", inner, cls="ld-defcn" if cn_only else "ld-def",
+        # Keep inline when nested inside an inline PROPFORM span (e.g.
+        # accident, after, broken) to avoid invalid <span><div> HTML.
+        in_propform = el.find_parent(class_=("PROPFORM", "THESPROPFORM", "PROPFORMPREP")) is not None
+        tag = "span" if (cn_only and in_propform) else "div"
+        return [sc(tag, inner, cls="ld-defcn" if cn_only else "ld-def",
                    lang="zh" if cn_only else None)]
 
     # -- record ------------------------------------------------------------
@@ -2518,10 +2774,36 @@ class LdoceRenderer:
         # '[uncountable]SHORT/NOT LONG' and 'Corpus examples语料库例句'
         # read as one token.
         nodes = separate_inline_runs(merge_adjacent_text(nodes))
+        # Normalize ld-gloss leading whitespace, stray '  ' doubles, and ' )'
+        # (preserving literal '( )' definitions explaining bracket symbols).
+        self._normalize_inline_ws(nodes)
         # ...and a visible gap for block nodes, which whitespace cannot separate
         # (see BLOCK_BOTTOM_MARGIN: values mirror the class rules exactly).
         nodes = _add_block_spacing(nodes)
         return nodes
+
+    @staticmethod
+    def _normalize_inline_ws(node):
+        if isinstance(node, list):
+            for i, item in enumerate(node):
+                if isinstance(item, dict) and (item.get("data") or {}).get("class") == "ld-gloss":
+                    c = item.get("content")
+                    if isinstance(c, list) and c and isinstance(c[0], str) and c[0].startswith(" "):
+                        # If previous sibling already ends with space, strip leading space inside ld-gloss
+                        prev = node[i - 1] if i > 0 else None
+                        if isinstance(prev, str) and prev.endswith((" ", "\u00a0")):
+                            c[0] = c[0].lstrip(" ")
+                            if not c[0]:
+                                c.pop(0)
+                elif isinstance(item, str):
+                    if "  " in item:
+                        item = re.sub(r" {2,}", " ", item)
+                    if " )" in item and "( )" not in item:
+                        item = re.sub(r"(?<!\() +\)", ")", item)
+                    node[i] = item
+                LdoceRenderer._normalize_inline_ws(item)
+        elif isinstance(node, dict) and "content" in node:
+            LdoceRenderer._normalize_inline_ws(node["content"])
 
 # ---------------------------------------------------------------------------
 # CSS (all hooks via data-sc-class; every emitted class gets a rule)
@@ -2592,16 +2874,12 @@ def generate_css(variant="standard"):
   --ld-zh:    #9d76d9;
   --ld-reg:   #c1743e;
   --ld-field: #7f8a3a;
-  --ld-geo:   #8f67d8;
+  --ld-geo:   #2896a3;
   --ld-warn:  #d35748;
   --ld-level: #b0851b;
-  /* The sense-number accent. --ld-red was REFERENCED (ld-snum / ld-snum-n) but
-     never defined, so `color:var(--ld-red)` was invalid at computed-value time
-     and the number fell back to the inherited body colour -- measured
-     rgb(232,232,232) on a dark host, i.e. no accent at all and no way to tell a
-     sense number from the text beside it. Defined here (static) and in the
-     @supports block (theme-adaptive) like every other accent. */
-  --ld-red:   #b03a2e;
+  /* The sense-number accent. Static fallback brightened from #b03a2e (2.77:1
+     dark) to #d35748 (4.15:1 dark / 4.02:1 light, pixel-audit P2-5). */
+  --ld-red:   #d35748;
   /* neutrals: the de-emphasised text tiers. With color-mix() available they are
      derived from --text-color further down, so they track the theme. Without it
      there is NO way to dim relative to the theme, and a fixed grey cannot stand
@@ -2638,18 +2916,20 @@ def generate_css(variant="standard"):
     --ld-zh:    color-mix(in srgb, #a274e8 68%, var(--text-color, currentColor) 32%);
     --ld-reg:   color-mix(in srgb, #cc7233 68%, var(--text-color, currentColor) 32%);
     --ld-field: color-mix(in srgb, #7f8c2f 68%, var(--text-color, currentColor) 32%);
-    --ld-geo:   color-mix(in srgb, #9163e6 68%, var(--text-color, currentColor) 32%);
+    --ld-geo:   color-mix(in srgb, #1f9aa8 68%, var(--text-color, currentColor) 32%);
     --ld-warn:  color-mix(in srgb, #e0503f 68%, var(--text-color, currentColor) 32%);
     --ld-red:   color-mix(in srgb, #c0392b 62%, var(--text-color, currentColor) 38%);
     --ld-level: color-mix(in srgb, #b8860b 68%, var(--text-color, currentColor) 32%);
     --ld-text2: color-mix(in srgb, var(--text-color, currentColor) 88%, transparent);
     --ld-dim:   color-mix(in srgb, var(--text-color, currentColor) 70%, transparent);
-    --ld-faint: color-mix(in srgb, var(--text-color, currentColor) 55%, transparent);
+    /* 60% clears WCAG AA with solid headroom on dark (#1e1e1e -> ~4.80:1)
+       and light (#fff -> ~5.60:1) (pixel-audit P0-7; old 55% was 4.34:1). */
+    --ld-faint: color-mix(in srgb, var(--text-color, currentColor) 60%, transparent);
   }
 }
 
 [data-sc-class="ld-entry"] { display:block; }
-[data-sc-class="ld-entry"] + [data-sc-class="ld-entry"] { border-top:1px solid rgba(128,128,128,.3); margin-top:8px; padding-top:8px; }
+[data-sc-class="ld-entry"] ~ [data-sc-class="ld-entry"] { border-top:1px solid rgba(128,128,128,.3); margin-top:8px; padding-top:8px; }
 /* Scheme B: the inline copy of a semantic marker (example dash, tick/cross,
    corpus bullet). Hidden as long as ANY stylesheet is applied, so the ::before
    rules above stay the single visible prefix and the rendering is unchanged.
@@ -2659,8 +2939,8 @@ def generate_css(variant="standard"):
 [data-sc-class="ld-empty"] { display:none; }
 
 /* ---- headword ---------------------------------------------------------- */
-[data-sc-class="ld-head"] { display:block; margin:2px 0 6px; }
-[data-sc-class="ld-hwd-wrap"] { font-size:1.28em; font-weight:700; color:var(--ld-head); }
+[data-sc-class="ld-head"] { display:block; margin:2px 0 6px; overflow-wrap:anywhere; }
+[data-sc-class="ld-hwd-wrap"] { font-size:1.28em; font-weight:700; color:var(--ld-head); overflow-wrap:anywhere; }
 [data-sc-class="ld-hwd"] { font:inherit; color:inherit; }
 [data-sc-class="ld-hyp"] { color:var(--ld-faint); padding:0 1px; }
 /* Stress marks (ˈ ˌ) share the HYP element with syllable dots. They used to be
@@ -2669,8 +2949,9 @@ def generate_css(variant="standard"):
    They are part of the headword, so they must inherit its colour, unpadded. */
 [data-sc-class="ld-stress"] { color:inherit; }
 [data-sc-class="ld-sup"] { font-size:.68em; vertical-align:super; color:var(--ld-reg); font-weight:700; }
-[data-sc-class="ld-pron"], [data-sc-class="ld-pronblk"], [data-sc-class="ld-pron-amevar"] { font-size:.92em; color:var(--ld-text2); margin-left:.45em; }
+[data-sc-class="ld-pron"], [data-sc-class="ld-pronblk"], [data-sc-class="ld-pron-amevar"] { font-size:.92em; font-style:normal; color:var(--ld-text2); margin-left:.45em; }
 [data-sc-class="ld-pronblk"] { display:inline; }
+[data-sc-class="ld-pronblk"] [data-sc-class="ld-pron"], [data-sc-class="ld-pronblk"] [data-sc-class="ld-pron-amevar"] { font-size:1em; margin-left:0; }
 [data-sc-class="ld-pron-amevar"] { color:var(--ld-dim); }
 [data-sc-class="ld-pos"] { font-size:.88em; font-style:italic; color:var(--ld-pos) !important; margin-left:.45em; font-weight:600; }
 [data-sc-class="ld-level"] { color:var(--ld-level); margin-left:.5em; font-size:.85em; letter-spacing:1px; }
@@ -2688,36 +2969,35 @@ def generate_css(variant="standard"):
    second set of background/border rules. */
 [data-sc-class="ld-freq"], [data-sc-class="ld-gram"], [data-sc-class="ld-geo"],
 [data-sc-class="ld-register"], [data-sc-class="ld-act"], [data-sc-class="ld-synmark"] {
-  display:inline-block; font-size:var(--ld-chip-size); font-weight:600; line-height:1.35;
-  text-indent:0;   /* defensive: an inline-block opens a block container, so it would
-                      apply any inherited first-line indent to its own first line. Nothing
-                      in this stylesheet sets a negative text-indent any more (the hanging
-                      indents are margin-left), so this is belt-and-braces rather than a fix. */
-  border-radius:4px; padding:0 5px; margin:0 var(--ld-chip-gap) 0 0; vertical-align:baseline;
+  display:inline-block; font-size:var(--ld-chip-size); font-weight:600; font-style:normal; line-height:1.35;
+  max-width:100%; text-indent:0;
+  border-radius:4px; padding:0 5px; margin:1px var(--ld-chip-gap) 2px 0; vertical-align:baseline;
   border:1px solid rgba(128,128,128,.38); border:1px solid color-mix(in srgb, currentColor 38%, transparent); /* static fallback, scheme A */;
   background:rgba(128,128,128,.10); background:color-mix(in srgb, currentColor 10%, transparent); /* static fallback, scheme A */;
 }
 [data-sc-class="ld-freq"] { font-size:.72em; color:var(--ld-pos); font-variant-numeric:tabular-nums; }
 [data-sc-class="ld-gram"] { color:var(--ld-pos) !important; }
 [data-sc-class="ld-geo"] { color:var(--ld-geo); }
+[data-sc-class="ld-lexvar"] [data-sc-class="ld-geo"],
+[data-sc-class="ld-lexvar"] [data-sc-class="ld-register"],
+[data-sc-class="ld-ex"] [data-sc-class="ld-geo"],
+[data-sc-class="ld-ex"] [data-sc-class="ld-register"] { margin-left:.32em; margin-right:.12em; }
+[data-sc-class="ld-lexvar"] [data-sc-class="ld-geo"]:last-child,
+[data-sc-class="ld-lexvar"] [data-sc-class="ld-register"]:last-child { margin-right:.12em; }
 [data-sc-class="ld-register"] { color:var(--ld-reg); }
 [data-sc-class="ld-pos"] + [data-sc-class="ld-register"] { margin-left:.35em; }
-/* Matched to the ORIGINAL, which displays ACTIV as an inline-block chip:
-   .ldoceEntry .ACTIV { font-weight:bold; font-style:normal; font-size:80%;
-       border:1.5px solid #E08080; color:#E08080; padding:0px 3px;
-       margin:0 0.5em; display:inline-block; line-height:1.2em; }
-   The original has NO text-transform and NO letter-spacing -- we had added
-   both, which is why our labels were the wrong width and case. The earlier
-   `.ldoceEntry .ACTIV { display:none }` in that same file is overridden by
-   this later rule, so the label IS meant to be visible (settles REVIEW D9). */
+/* Activator topic tag: keep visible as a lightweight secondary chip aligned
+   with sibling chips (same line-height/padding), softer border/fill so it
+   never visually overpowers the core ld-signpost guide word (pixel-audit P1-4). */
 [data-sc-class="ld-act"] {
-  color:var(--ld-frame); font-weight:700; font-style:normal;
-  font-size:80%; line-height:1.2em; padding:0 3px;
+  color:var(--ld-frame); font-weight:600 !important; font-size:.74em;
+  border-color:rgba(47,156,110,.30); border-color:color-mix(in srgb, currentColor 28%, transparent);
+  background:transparent;
 }
 [data-sc-class="ld-synmark"] { font-size:.72em; color:var(--ld-reg); font-weight:700; }
 [data-sc-class="ld-actcn"] { font-size:.8em; color:var(--ld-frame); margin-left:var(--ld-chip-gap); }
-[data-sc-class="ld-field"], [data-sc-class="ld-fieldxx"] { display:inline-block; text-indent:0; font-size:.78em; font-weight:700; color:var(--ld-field) !important; letter-spacing:.4px; margin-right:var(--ld-chip-gap); }
-[data-sc-class="ld-signpost"] { display:inline-block; text-indent:0; font-weight:700; color:var(--ld-text2); font-size:.94em; margin-right:var(--ld-chip-gap); }
+[data-sc-class="ld-field"], [data-sc-class="ld-fieldxx"] { display:none; }
+[data-sc-class="ld-signpost"] { display:inline-block; text-indent:0; font-weight:700; color:var(--ld-head); font-size:.96em; margin-right:var(--ld-chip-gap); }
 
 /* ---- native list semantics (dual-mode) -----------------------------------
    The document uses <ol>/<li> for senses and <ul>/<li> for examples, so a host
@@ -2761,9 +3041,18 @@ def generate_css(variant="standard"):
    number beside the first line and lets the text column start at padding-left
    for chips and definitions alike. The original never hangs its number at all
    (`span.sensenum{margin:0 3px 0 5px}`, plain inline). */
+/* Sense numbers: keep inline by default so numbers inside Word origin panels
+   (ld-panel-etym > ld-panel-body, e.g. bank/hold/pass) flow normally instead of
+   escaping to (0,0). Only pin into the gutter for actual sense/subsense items
+   that are position:relative with padding-left reserved. */
 [data-sc-class="ld-snum"] {
-  position:absolute; left:0; top:0; text-indent:0; min-width:1.35em;
+  display:inline; text-indent:0;
   font-weight:700; color:var(--ld-frame); font-variant-numeric:tabular-nums;
+  margin-right:.25em;
+}
+[data-sc-class~="ld-sense-n"] > [data-sc-class="ld-snum"],
+[data-sc-class="ld-subsense"] > [data-sc-class="ld-snum"] {
+  position:absolute; left:0; top:0; min-width:1.35em; margin-right:0;
 }
 /* 5,742 subsenses DO carry a number. Their own indent (1.6em) is smaller than
    the sense gutter (1.9em), so an unscoped ld-snum would hang 0.3em past the
@@ -2782,10 +3071,11 @@ def generate_css(variant="standard"):
    belongs to the box that follows it, so it sits at the top of the panel body. */
 [data-sc-class="ld-panel-sub"] { display:block; margin:0 0 4px; padding-bottom:2px; border-bottom:1px solid rgba(128,128,128,.18); border-bottom:1px solid color-mix(in srgb, currentColor 18%, transparent); /* static fallback, scheme A */; }
 [data-sc-class="ld-panel-sub"] [data-sc-class="ld-grouptitle"] { font-weight:700; }
-/* LDOCE Online panel: sits at the same level as a normal entry, so give it a
-   little separation from the preceding entry. */
-[data-sc-class="ld-panel-online"] { display:block; margin:6px 0 6px; }
+/* LDOCE Online & Business Dictionary panels: same level as normal entries. */
+[data-sc-class="ld-panel-online"], [data-sc-class="ld-panel-buss"] { display:block; margin:6px 0 6px; }
 [data-sc-class="ld-panel-online"] > [data-sc-class="ld-panel-sum"]::before { border-left-color:var(--ld-dim); }
+[data-sc-class="ld-panel-buss"] > [data-sc-class="ld-panel-sum"]::before { border-left-color:var(--ld-pos); }
+[data-sc-class="ld-panel-buss"] > [data-sc-class="ld-panel-body"] { background:rgba(72,133,202,.05); background:color-mix(in srgb, var(--ld-pos) 5%, transparent); border-left-color:rgba(72,133,202,.40); border-left-color:color-mix(in srgb, var(--ld-pos) 40%, transparent); }
 
 /* ---- examples ---------------------------------------------------------- */
 /* Hanging indent: the block is padded, and the bullet is an IN-FLOW
@@ -2822,36 +3112,25 @@ def generate_css(variant="standard"):
 /* ---- example groups: grammar pattern / collocation head -----------------
    A group is ONE head line plus the examples that belong to it:
 
-       set something (down) on something          <- ld-gramexa (head)
-       – She set the tray down on a table ...     <- its examples, SAME column
-       – Mark filled the pan and set it on ...       as every other example
+       in the bank                                <- ld-gramexa (0.8em)
+       – We have very little money in the bank.   <- its examples, aligned
+                                                     directly under its head
+       – Barclays Bank                            <- plain sibling example (0em)
 
-   It used to be a list member itself, so the head was wrapped in a classless
-   <li>, got the example dash and the example indent (1.6em), and then its own
-   <ul> added a second 1.6em on top: the examples under a head sat one full
-   level deeper than the examples beside it (measured l=106 vs l=81 on 'run',
-   and 22,279 nested ld-exlist overall).
-
-   The original does it with one small step for the head and the ordinary
-   example column for its examples:
-       .ldoceEntry .GramExa            { margin-left: 18px  }
-       .ldoceEntry .GramExa .EXAMPLE   { margin-left: 24px  }  -> 84 = the
-       .ldoceEntry .EXAMPLE            { margin-left: 42px  }      same column
-
-   So: the group takes a 1.1em step for the head, and the reset below pulls its
-   own list back to the parent column, which puts the examples exactly where a
-   plain example sits (their own padding/margin then applies as usual). No dash
-   on the head -- it is a head, not an example line. */
+   Monotonic indentation (no negative pull-back): pulling the nested list back
+   with -1.1em placed the group's bullets LEFT of their own head (regressed in
+   0195ebc) and made grouped examples visually indistinguishable from plain
+   sibling examples. Guarded by pixel_gate.py G20. */
 [data-sc-class="ld-gramexa"], [data-sc-class="ld-colloexa"] {
-  display:block; margin:2px 0 3px 1.1em; }
-[data-sc-class="ld-gramexa"] > [data-sc-class="ld-exlist"],
-[data-sc-class="ld-colloexa"] > [data-sc-class="ld-exlist"] { margin-left:-1.1em; }
-[data-sc-class="ld-excn"] { display:inline; padding-left:0; text-indent:0; color:var(--ld-zh) !important; font-size:.95em; margin-left:.25em; margin-bottom:2px; }
+  display:block; margin:4px 0 4px .8em; }
+[data-sc-class="ld-excn"] { display:inline; padding-left:0; text-indent:0; color:var(--ld-zh) !important; color:color-mix(in srgb, var(--ld-zh) 84%, var(--ld-text2) 16%) !important; font-size:.95em; margin-left:.25em; margin-bottom:2px; }
 [data-sc-class="ld-propform"] { font-weight:700; color:var(--ld-pos); }
 [data-sc-class="ld-hint"] { display:block; border-left:3px solid rgba(176,133,27,.60); border-left:3px solid color-mix(in srgb, var(--ld-level) 60%, transparent); /* static fallback, scheme A */; background:rgba(176,133,27,.08); background:color-mix(in srgb, var(--ld-level) 8%, transparent); /* static fallback, scheme A */; padding:3px 8px; margin:4px 0; }
 [data-sc-class="ld-hint-inline"] { color:var(--ld-level); font-style:italic; }
-[data-sc-class="ld-dontsay"] { display:block; border-left:3px solid rgba(211,87,72,.60); border-left:3px solid color-mix(in srgb, var(--ld-warn) 60%, transparent); /* static fallback, scheme A */; background:rgba(211,87,72,.07); background:color-mix(in srgb, var(--ld-warn) 7%, transparent); /* static fallback, scheme A */; padding:3px 8px; margin:4px 0; }
-[data-sc-class="ld-warn"] { display:block; color:var(--ld-warn); }
+/* Compact warning label directly above its sibling ld-ex-bad list (pixel-audit P1-8). */
+[data-sc-class="ld-dontsay"] { display:block; margin:6px 0 1px; padding:0; color:var(--ld-warn); font-weight:700; font-size:.93em; }
+[data-sc-class="ld-errorbox"] { display:block; border-left:3px solid rgba(211,87,72,.55); border-left:3px solid color-mix(in srgb, var(--ld-warn) 55%, transparent); background:rgba(211,87,72,.06); background:color-mix(in srgb, var(--ld-warn) 6%, transparent); border-radius:0 4px 4px 0; padding:4px 8px; margin:5px 0; }
+[data-sc-class="ld-warn"] { display:inline; font-weight:700; color:var(--ld-warn); }
 [data-sc-class="ld-good-word"] { font-weight:700; color:var(--ld-frame); }
 [data-sc-class="ld-bad-word"] { font-weight:700; color:var(--ld-warn); text-decoration:line-through; }
 [data-sc-class="ld-collo-range"] { color:var(--ld-dim); font-style:italic; }
@@ -2863,6 +3142,7 @@ def generate_css(variant="standard"):
 [data-sc-class="ld-syn"], [data-sc-class="ld-homophone"] { display:block; margin:2px 0; font-size:.96em; color:var(--ld-text2); }
 [data-sc-class="ld-xrtype"] { font-style:italic; color:var(--ld-dim); font-size:.9em; margin-right:.25em; }
 [data-sc-class="ld-refhwd"] { font-weight:700; color:var(--ld-head); }
+a [data-sc-class="ld-refhwd"], [data-sc-class="ld-xref-dead"] [data-sc-class="ld-refhwd"] { color:inherit; }
 [data-sc-class="ld-deriv"] { font-weight:700; }
 [data-sc-class="ld-lexvar"] { font-style:italic; }
 [data-sc-class="ld-equiv"] { font-weight:600; color:var(--ld-text2); }
@@ -2898,13 +3178,13 @@ def generate_css(variant="standard"):
 [data-sc-class="ld-th"] { background:rgba(47,156,110,.10); background:color-mix(in srgb, var(--ld-frame) 10%, transparent); /* static fallback, scheme A */; font-weight:700; }
 
 /* ---- panels ------------------------------------------------------------ */
-[data-sc-class="ld-panel"], [data-sc-class="ld-panel-corpus"], [data-sc-class="ld-panel-wf"], [data-sc-class="ld-panel-etym"], [data-sc-class="ld-panel-online"] { display:block; margin:5px 0 6px; }
+[data-sc-class="ld-panel"], [data-sc-class="ld-panel-corpus"], [data-sc-class="ld-panel-wf"], [data-sc-class="ld-panel-etym"], [data-sc-class="ld-panel-online"], [data-sc-class="ld-panel-buss"] { display:block; margin:5px 0 6px; }
 [data-sc-class="ld-panel-sum"] { cursor:pointer; font-weight:700; color:var(--ld-head); list-style:none; padding:1px 0 1px 1.1em; position:relative; user-select:none; }
 [data-sc-class="ld-panel-sum"]::-webkit-details-marker { display:none; }
 [data-sc-class="ld-panel-sum"]::before { content:""; position:absolute; left:0; top:50%; border-top:.32em solid transparent; border-bottom:.32em solid transparent; border-left:.48em solid var(--ld-frame); transform:translateY(-50%); transition:transform .12s; }
-[data-sc-class="ld-panel"][open] > [data-sc-class="ld-panel-sum"]::before, [data-sc-class="ld-panel-corpus"][open] > [data-sc-class="ld-panel-sum"]::before, [data-sc-class="ld-panel-wf"][open] > [data-sc-class="ld-panel-sum"]::before, [data-sc-class="ld-panel-etym"][open] > [data-sc-class="ld-panel-sum"]::before, [data-sc-class="ld-panel-online"][open] > [data-sc-class="ld-panel-sum"]::before { transform:translateY(-50%) rotate(90deg); }
+[data-sc-class="ld-panel"][open] > [data-sc-class="ld-panel-sum"]::before, [data-sc-class="ld-panel-corpus"][open] > [data-sc-class="ld-panel-sum"]::before, [data-sc-class="ld-panel-wf"][open] > [data-sc-class="ld-panel-sum"]::before, [data-sc-class="ld-panel-etym"][open] > [data-sc-class="ld-panel-sum"]::before, [data-sc-class="ld-panel-online"][open] > [data-sc-class="ld-panel-sum"]::before, [data-sc-class="ld-panel-buss"][open] > [data-sc-class="ld-panel-sum"]::before { transform:translateY(-50%) rotate(90deg); }
 [data-sc-class="ld-panel-title"] { color:var(--ld-frame); }
-[data-sc-class="ld-panel-title-zh"] { margin-left:.5em; font-size:.85em; color:var(--ld-zh); font-weight:600; }
+[data-sc-class="ld-panel-title-zh"] { margin-left:.5em; font-size:.85em; color:var(--ld-dim); font-weight:600; }
 [data-sc-class="ld-panel-body"] { border-left:3px solid rgba(47,156,110,.40); border-left:3px solid color-mix(in srgb, var(--ld-frame) 40%, transparent); /* static fallback, scheme A */; background:rgba(47,156,110,.06); background:color-mix(in srgb, var(--ld-frame) 6%, transparent); /* static fallback, scheme A */; border-radius:0 4px 4px 0; padding:4px 8px; margin-top:3px; }
 [data-sc-class="ld-panel-boxbody"] { display:block; }
 [data-sc-class="ld-panel-corpus"] > [data-sc-class="ld-panel-body"] { background:rgba(72,133,202,.06); background:color-mix(in srgb, var(--ld-pos) 6%, transparent); /* static fallback, scheme A */; border-left-color:rgba(72,133,202,.40); border-left-color:color-mix(in srgb, var(--ld-pos) 40%, transparent); /* static fallback, scheme A */; }
@@ -2912,6 +3192,7 @@ def generate_css(variant="standard"):
 [data-sc-class="ld-panel-wf"] > [data-sc-class="ld-panel-body"] { display:flex; flex-direction:column; gap:2px; }
 [data-sc-class="ld-wf-group"] { display:block; }
 [data-sc-class="ld-wf-pos"] { font-style:italic; font-weight:700; color:var(--ld-pos); margin-right:var(--ld-chip-gap); font-size:.9em; }
+[data-sc-class="ld-wf-group"] > a, [data-sc-class="ld-wf-word"], [data-sc-class="ld-wf-root"], [data-sc-class="ld-wf-opp"] { display:inline-block; margin-right:.6em; max-width:100%; }
 [data-sc-class="ld-wf-word"] { font-weight:600; }
 [data-sc-class="ld-wf-root"] { color:var(--ld-dim); border-bottom:1px dotted rgba(128,128,128,.60); border-bottom:1px dotted color-mix(in srgb, currentColor 60%, transparent); /* static fallback, scheme A */; }
 /* Antonym marker inside a word family: "!= disadvantage". The source wraps it in
@@ -2923,9 +3204,10 @@ def generate_css(variant="standard"):
 [data-sc-class="ld-exagroup"] { display:block; margin:3px 0; }
 [data-sc-class="ld-exagroup-title"] { font-weight:700; color:var(--ld-frame) !important; margin-bottom:2px; }
 [data-sc-class="ld-corpulist"] { list-style:none; margin:0 0 4px; padding:0; }
-/* same margin-left scheme as the examples above */
-[data-sc-class="ld-corpexa"], [data-sc-class="ld-corpexa-corpus"], [data-sc-class="ld-corpexa-dics"], [data-sc-class="ld-corpexa-encyc"], [data-sc-class="ld-corpexa-online"], [data-sc-class="ld-corpexa-phrases"] { display:list-item; margin:1px 0 1px 1.2em; font-size:.96em; color:var(--ld-text2); }
-[data-sc-class="ld-corpexa"]::before, [data-sc-class="ld-corpexa-corpus"]::before, [data-sc-class="ld-corpexa-dics"]::before, [data-sc-class="ld-corpexa-encyc"]::before, [data-sc-class="ld-corpexa-online"]::before, [data-sc-class="ld-corpexa-phrases"]::before { content:"\\2022\\00a0 "; color:var(--ld-faint); margin-left:-1.2em; }
+/* Form 4 hanging indent (matches ld-ex; replaces deprecated Form 1 that drifted
+   wrapped corpus lines by ~0.5em across 457,559 items, pixel-audit P1-1). */
+[data-sc-class="ld-corpexa"], [data-sc-class="ld-corpexa-corpus"], [data-sc-class="ld-corpexa-dics"], [data-sc-class="ld-corpexa-encyc"], [data-sc-class="ld-corpexa-online"], [data-sc-class="ld-corpexa-phrases"] { display:block; margin:1px 0; padding-left:1.2em; font-size:.96em; color:var(--ld-text2); }
+[data-sc-class="ld-corpexa"]::before, [data-sc-class="ld-corpexa-corpus"]::before, [data-sc-class="ld-corpexa-dics"]::before, [data-sc-class="ld-corpexa-encyc"]::before, [data-sc-class="ld-corpexa-online"]::before, [data-sc-class="ld-corpexa-phrases"]::before { content:"\\2022"; display:inline-block; width:1.2em; margin-left:-1.2em; color:var(--ld-faint); }
 
 /* ---- lists ------------------------------------------------------------- */
 [data-sc-class="ld-list"] { margin:2px 0 4px 1.4em; padding:0; }
@@ -2941,7 +3223,22 @@ def generate_css(variant="standard"):
 [data-sc-class="ld"] a:hover { text-decoration:underline; }
 
 /* ---- topics / misc ----------------------------------------------------- */
-[data-sc-class="ld-topics"], [data-sc-class="ld-topics-body"] { display:block; margin:4px 0; }
+[data-sc-class="ld-topics"] { display:block; margin:4px 0; }
+[data-sc-class="ld-topics-body"] { display:inline; margin:0; color:var(--ld-dim); font-size:.92em; }
+
+/* ---- narrow mobile viewport (<= 480px) --------------------------------- */
+@media (max-width: 480px) {
+  [data-sc-class="ld"] { --ld-gutter:1.5em; --ld-gutter-sub:1.55em; --ld-chip-size:.76em; --ld-chip-gap:.25em; }
+  [data-sc-class~="ld-sense-n"] > [data-sc-class="ld-snum"],
+  [data-sc-class="ld-subsense"] > [data-sc-class="ld-snum"] { min-width:1.15em; }
+  [data-sc-class="ld-subsense"] { padding-left:var(--ld-gutter-sub); }
+  [data-sc-class="ld-runon"] { padding-left:0; }
+  [data-sc-class="ld-ex"], [data-sc-class="ld-ex-good"], [data-sc-class="ld-ex-bad"] { padding-left:1.15em; }
+  [data-sc-class="ld-ex"]::before, [data-sc-class="ld-ex-good"]::before, [data-sc-class="ld-ex-bad"]::before { width:1.15em; margin-left:-1.15em; }
+  [data-sc-class="ld-gramexa"], [data-sc-class="ld-colloexa"] { margin-left:.6em; }
+  [data-sc-class="ld-freq"], [data-sc-class="ld-gram"], [data-sc-class="ld-geo"],
+  [data-sc-class="ld-register"], [data-sc-class="ld-act"], [data-sc-class="ld-synmark"] { padding:0 4px; }
+}
 """
 
     if variant != "compact":
@@ -3072,7 +3369,8 @@ _COMPACT_OVERRIDES = """
    no stylesheet keeps it) and the standard stylesheet hides that span, so this
    only switches off the ::before that paints it. */
 [data-sc-class="ld-ex"]::before, [data-sc-class="ld-gramexa"]::before,
-[data-sc-class="ld-colloexa"]::before, [data-sc-class="ld-corpexa"]::before {
+[data-sc-class="ld-colloexa"]::before, [data-sc-class="ld-corpexa"]::before,
+[data-sc-class="ld-corpexa-corpus"]::before, [data-sc-class="ld-corpexa-dics"]::before {
   content:none }
 /* The English-to-Chinese gap. Two contributors, and the bigger one was invisible:
 
@@ -3139,9 +3437,7 @@ _COMPACT_OVERRIDES = """
    example list; now that it is a sibling block they would only ever be dead
    weight, and 1.9em would put the head BELOW its own examples. */
 [data-sc-class="ld-gramexa"], [data-sc-class="ld-colloexa"] {
-  display:block; margin-left:1.1em }
-[data-sc-class="ld-gramexa"] > [data-sc-class="ld-exlist"],
-[data-sc-class="ld-colloexa"] > [data-sc-class="ld-exlist"] { margin-left:-1.1em }
+  display:block; margin-left:.8em }
 /* the phrase line that introduces a group of examples gets the bar the original
    screenshot shows, so the group reads as belonging together */
 [data-sc-class="ld-phrase"] { display:block; font-weight:700;
@@ -3948,7 +4244,10 @@ def _build(input_path, output_dir, staging, stack, mode, revision, test_words,
     partial = debug or limit is not None
     test_set = None
     if debug:
-        test_set = {w.strip().casefold() for w in re.split(r"[,;，、]", test_words) if w.strip()}
+        if isinstance(test_words, (list, tuple, set)):
+            test_set = {str(w).strip().casefold() for w in test_words if str(w).strip()}
+        else:
+            test_set = {w.strip().casefold() for w in re.split(r"[,;，、]", test_words) if w.strip()}
     if partial:
         print(f"[!] PARTIAL build ({'test-words' if debug else '--limit'}): the package "
               f"is named _DEBUG and is not a deliverable.")

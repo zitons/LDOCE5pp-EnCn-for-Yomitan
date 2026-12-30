@@ -5,6 +5,64 @@
 
 ---
 
+## 当前工作区补充（2026.12.29 · 全库像素审查 + 全量 P0/P1/P2 修复 + 19 项自动化像素门禁落地）
+
+> ⚠️ **本条为最新状态**。已按审查结果完成全部 P0/P1/P2 修复（按用户拍板跳过 P1-9 释义内 `<a>` 蓝链），并通过 **27 金丝雀词冒烟构建 + 19/19 像素门禁 + Yomitan 官方 Schema 零报错**验收；正式全量包（`bilingual-standard` / `mono-standard`）待确认是否直接全量重编或随目录重构一并发布。
+
+### 一、审查方法与覆盖度
+- **第一层（全库 100% 静态扫描，30s）**：扫描 `yomitan_fixed/2026-12-19/bilingual-standard/LDOCE5pp_Yomitan_2026.12.19.zip` 全量 **245,933 行 / 64,659 主结构化词条 / 64,373 唯一词头 / 114 个 `data-sc-class`**，分层抽样 **437 个代表与极端词条**。
+- **第二层（4 视图批渲染 + DOM/几何/WCAG 探针，48s）**：437 词 × 4 视图（Desktop 1024px / Mobile 390px × Light / Dark）= **1,748 次真实 Edge 渲染探针**。
+- **第三层（4 专项子代理并行审查）**：「原版一致性」「移动端窄屏」「深浅主题与对比度」「复杂组件与边缘结构」独立产出报告，汇总见 `artifacts/pixel-audit/AUDIT_REPORT.md`。
+
+### 二、本轮已完成的源码与样式表修复（`converter/ldoce2yomitan.py`）
+- **P0（7 项全修）**：
+  1. `FIELD` / `FIELDXX` 加入 `DROP_CLASSES` 并移除映射/内联样式，消除全库 **43,272 处**原版隐藏代码漏显（`BBC`/`SSO`/`DCJ`/`PMW` 等）。
+  2. `styles.css` 新增 `a [data-sc-class="ld-refhwd"], [data-sc-class="ld-xref-dead"] [data-sc-class="ld-refhwd"] { color:inherit; }`，修复 **35,542 处**活链与 **4,131 处**死链颜色覆盖。
+  3. `render_head()` 放行 `Head.suppressedLEXVAR > .suppressed` 作为主词头，并将倒装 `.HWD` 作为次要括号索引展示，恢复 **4,813 词条**自然语序主词头（如 `Hank Aaron`、`the $64,000 question`）。
+  4. `render_div()` 拦截 `.dictentry.bussdict` 折叠为 `_bussdict_panel`（`Business Dictionary 商务英语`，纯商务词条自动展开），并在 `render_element()` 过滤 `type="phrv"`（48 处）；`styles.css` 多词条分割线 `+` 改 `~` 跨 `<details>` 生效。
+  5. `ld-hyp` 的 `·` 后补 `\u200b` + `ld-head`/`ld-hwd-wrap` 加 `overflow-wrap:anywhere;`，消除手机 390px 超长词头 `+301px` 横向溢出。
+  6. `SEMANTIC_INLINE_STYLES` 移除硬编码 `color:green`（35.3 万处）与 `color:DodgerBlue`（11.6 万处），消除无 CSS 暗/浅宿主 2.72–3.25:1 对比度翻车。
+  7. `--ld-faint` 提至 `60%`（暗色 ~4.80:1），全库深/浅双主题 100% 通过 WCAG AA。
+- **P1 / P2（除按要求跳过 P1-9 释义蓝链外全修）**：
+  - `ld-corpexa*`（45.8 万条）迁移至 Form 4 悬挂缩进（`padding-left:1.2em` + 固定宽 `::before`）；
+  - `ld-pronblk > ld-pron` / `ld-pron-amevar`（2,105 处）重置 `font-size:1em; margin-left:0;` 并对音标与芯片统一加 `font-style:normal;`；
+  - `render_inflections()` 消除 `ld-infl-lab`→`ld-infl-form`→`ld-infl-pron` 之间多余中点 `·`；
+  - 统一芯片行高/边距，弱化 `ld-act` 边框/底色、强化 `ld-signpost`，新增 `@media (max-width: 480px)` 移动端窄屏紧凑缩进；
+  - `_cleanup_sense_children()` 对同义项重复 `ld-act` 与重复图片引用去重，`_children_blocks()` 全局合并续行 `ld-syn`（修复 `open` `, shut` 与 `ring` `, phone`）；
+  - `Word family`（13,895 组）恢复 `display:inline-block; margin-right:.6em;`；
+  - `ld-topics-body`（21,185 处）改 `display:inline` 单行排版；
+  - `ld-dontsay`（444 处）改为紧凑红标题紧贴 `✗` 错句；`warning` 移至 `INLINE_MAP` 行内显示；跳过静态 `style="display:none"` 重复面板；消除 8 处 `ld-empty` 空节点；`_panel_title()` 补齐 499 个 `GRAMMAR:`/`USAGE:` 中文副标；`--ld-red` 兜底提亮至 `#d35748`、`--ld-geo` 改青色与 `--ld-zh` 错开、`ld-panel-title-zh` 用 `--ld-dim`；
+  - `ld-gramexa`/`ld-colloexa` 删除 `0195ebc` 的 `-1.1em` 负拉回，改用单调阶梯缩进（桌面 `0.8em` / 移动 `0.6em`），消除 `–` 破折号反超组标题左侧的倒挂（纳入门禁 `G20`）；
+  - `ld-snum` 取消全局 `position:absolute`，仅限定于 `ld-sense-n > ld-snum` 与 `ld-subsense > ld-snum`，同时 `render_etym()` 将多词源 `Sense` 包裹为独立 `div.ld-para` 逐条换行展示，彻底修复 `Word origin` 词源面板中 `1./2./3.` 飞出重叠到左上角 `(0,0)` 与粘行问题（`bank`/`hold`/`pass` 等）；移动端 `--ld-gutter-sub` 调至 `1.55em` 防罗马数字 `iii.` 碰撞；例句 `ld-ex` 内芯片补齐 `margin-left:.32em` 消除贴句号（纳入门禁 `G21`）。
+  - `ld-lexvar` 内 `ld-geo`/`ld-register` 补齐左右边距（`margin-left:.32em; margin-right:.12em;`），并在 `render_head` / `render_inline_node` 的右括号前加零宽不折行连接符 `\u2060)`，杜绝斜体字撞边框与 `)` 孤立折行；`_build()` 的 `test_words` 支持传入 `list` 以兼容带逗号词头。
+
+### 三、自动化像素与结构门禁（`converter/pixel_gate.py`）与验收结果
+- **运行命令**：`python converter/pixel_gate.py <package.zip>`（退出码 `0` 通过 / `1` 阻断）。
+- **门禁内容**：Stage 1 全 ZIP 100% 静态扫描（`G01`–`G10`）+ Stage 2 真实无头 Edge 4 视图（含展开 `<details>`）几何/样式/WCAG 探针（`G11`–`G21`）。
+- **正反双向验收**：
+  - 旧版 `yomitan_fixed/2026-12-19/bilingual-standard/LDOCE5pp_Yomitan_2026.12.19.zip`：**`0/21 PASS, 21 FAIL`**（`exit 1`，32.8s）
+  - 修复后 75 词高压验证包 `artifacts/pixel-audit/indent_audit/LDOCE5pp_Yomitan_2026.12.29_DEBUG.zip`：**`21/21 PASS, 0 FAIL`**（`exit 0`，7.1s；`I1=0, I5=0, I6=0`）
+  - Yomitan 官方 Schema 校验（`official_schema.mjs`）：**`Schema failures: 0`**（`term_bank_1.json 259 PASS` / `index.json 1 PASS` / `tag_bank_1.json 33 PASS`）
+- **可视化对比产出**：
+  - 审查报告与红框问题画廊：`artifacts/pixel-audit/AUDIT_REPORT.md`、`artifacts/pixel-audit/visual_report.html`
+  - 修复前后 13 组并排对比画廊：**`artifacts/pixel-audit/before_after.html`**
+  - 预览版更新日志：**`yomitan_fixed/2026-12-29-rc1/CHANGELOG.md`**
+
+### 四、第二轮 5 子代理深度扫雷补充与修复验收（2026.12.30 · 已全部修复并通过 25/25 门禁）
+- **汇总详单**：**`artifacts/pixel-audit/DEEP_AUDIT_ROUND2.md`**（5 专项：`mono` 纯英文模式、全库文本标点空白粘连、`git diff` 回归、深层结构与未知类名、Yomitan CSS 作用域/打包/规则）。
+- **本轮已修复项**：
+  1. **空白与标点**：`render_link()` 外提 `<a>` 内前导/尾随空白（46,870 处）；`separate_head_atoms()` 递归透视叶子空白且跳过 `,;:.)` 前插空格；`render_inflections()` 对 `pron` 调用 `.strip()` 消除 `came  /keɪm/` 双空格；`_normalize_inline_ws()` 清理 `ld-gloss` 前双空格与孤立 ` )`；`mono` 模式 `_content_text()` 合并 `NOT  ` 双空格并规整零星中文全角标点；`ZH_CLASSES` 补入 `cn_topic`。
+  2. **结构与样式**：`UNWRAP_CLASSES` 补入 `Tail`/`Error`；`BLOCK_MAP` 补入 `ErrorBox`（`ld-errorbox`）并配样式；`render_div()` 拦截 `div.cn_txt`/`cn_txt_ext`（`ld-zh`, `lang="zh"`）与 `div.warning`（`span.ld-warn`），`has_main` 忽略 `.LDOCEVERSION_new`/`.bussdict` 祖先；`render_head()` 预判 `suppressedLEXVAR` 防止 `Aaron, HankHank Aaron` 粘连并剔除空斜杠 `ld-pron`（`' //'`）；`_panel_title()` 兼容全角冒号 `[:：]`；`render_assetlink()` 修复 `orphan_els` 并去重相同 `ld-exagroup`；`render_example()` 空内容拦截改 `sc_has_text(out)`；`render_def()` 对 `PROPFORM`/`THESPROPFORM`/`PROPFORMPREP` 内的 `ld-defcn` 改为合法行内 `span`；`_cleanup_sense_children()` 去重重复 `ld-act` 后成对 `ld-actcn`；`@media (max-width: 480px)` `ld-snum` 匹配桌面 `(0,2,0)` 特异性。
+  3. **契约与规则**：`SEMANTIC_INLINE_STYLES["ld-act"]` 保持 Yomitan Schema 合法的 `"fontWeight": "bold"`，同时 `styles.css` `[data-sc-class="ld-act"]` 改为 `font-weight:600 !important;` 与 `ld-colloin`/`ld-nodew` 一致；`regress_render_contract.py` 同步去除硬编码色断言；`audited_phrase_rules.json` 修正尾随逗号键并移除大小写重复键（`6640 -> 6639`）；`TAG_LIMIT` 调至 `11`。
+- **门禁与验证结果**（`artifacts/pixel-audit/smoke_r2/LDOCE5pp_Yomitan_2026.12.30_DEBUG.zip`，50 主词条 / 384 行）：
+  - `pixel_gate.py`（扩至 **25 项**：新增 `G22` 链接空白、`G23` 词头双空格与 ` ,`、`G24` 空音标、`G25` 非法 `span.ld-propform > div.ld-defcn`）：**`25/25 PASS, 0 FAIL`（exit 0）**。
+  - `official_schema.mjs`：**`Schema failures: 0`**（`term_bank_1.json 384 PASS` / `index.json 1 PASS` / `tag_bank_1.json 33 PASS`）。
+  - `regress_inline_vs_css.py`：**PASS（exit 0）**；`regress_css_fallback.py`：**PASS（exit 0）**。
+- **前后对比图库**：**`artifacts/pixel-audit/before_after_r2.html`**（9 组： `aargh`、`come`、`abo`、`4`、`accident`、`evidence`、`hardly`、`african union, the`、`level`）。
+- **已知保留项**：按用户决策未改 `P1-9` 释义内 `<a>` 蓝链；Yomitan Anki 导出路径 `addScopeToCssLegacy()` 会丢弃 `@supports`/`@media`（现代 Yomitan 原生嵌套正常）。
+
+---
+
 ## 当前工作区补充（2026.12.19 · 审核短语变形规则 + 移除独立词频 + 停发紧凑版）
 
 > ⚠️ **本条为最新状态**。上一正式版为 `v2026.10.19`；当前正在重建 `v2026.12.19` 两个标准包（英汉双解 / 纯英文）。

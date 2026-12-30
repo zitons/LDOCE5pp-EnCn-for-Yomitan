@@ -156,16 +156,14 @@ def main():
     mark = rec["marks"].get("ld-mark")
     if mark:
         check(mark["display"] != "none", "no-css marker span visible", f"display={mark['display']}")
-    # with no stylesheet the literal fallback is what MUST show -- that is the whole
-    # point of SEMANTIC_INLINE_STYLES
-    FALLBACK = {"ld-pos": "rgb(30, 144, 255)", "ld-gram": "rgb(30, 144, 255)",
-                "ld-defcn": "rgb(0, 128, 0)", "ld-excn": "rgb(0, 128, 0)",
-                "ld-field": "rgb(0, 128, 0)", "ld-grouptitle": "rgb(0, 128, 0)"}
-    for cls, want in FALLBACK.items():
+    # No hardcoded colours in SEMANTIC_INLINE_STYLES (pixel-audit P0-6):
+    # dark hosts like Anki (#2c2c2c) rendered static green at 2.72:1. With no
+    # stylesheet, classes now safely inherit the host body colour.
+    for cls in ("ld-pos", "ld-gram", "ld-defcn", "ld-excn", "ld-grouptitle"):
         f = rec["fields"].get(cls)
         if f:
-            check(f["computed"] == want, f"no-css {cls} shows the fallback colour",
-                  f"={f['computed']} (want {want})")
+            check(f["computed"] != "rgb(0, 128, 0)", f"no-css {cls} no dark-unreadable green",
+                  f"={f['computed']}")
 
     print()
     if fails:
