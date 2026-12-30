@@ -60,6 +60,7 @@
   - `regress_inline_vs_css.py`：**PASS（exit 0）**；`regress_css_fallback.py`：**PASS（exit 0）**。
 - **前后对比图库**：**`artifacts/pixel-audit/before_after_r2.html`**（9 组： `aargh`、`come`、`abo`、`4`、`accident`、`evidence`、`hardly`、`african union, the`、`level`）。
 - **已知保留项**：按用户决策未改 `P1-9` 释义内 `<a>` 蓝链；Yomitan Anki 导出路径 `addScopeToCssLegacy()` 会丢弃 `@supports`/`@media`（现代 Yomitan 原生嵌套正常）。
+- **独立音频库已下线（2026.12.30）**：已 `git rm` 移除 `AUDIO.md` 及 `converter/` 下全部 12 个独立音频库脚本/规则文件（`build_audio_db.py`、`build_tld_audio_db.py`、`build_five1_audio2.py`、`build_ode_audio.py`、`merge_audio_db.py`、`audit_audio_db.py`、`validate_audio_db.py`、`test_audio_build.py`、`rebuild_compact.py`、`regress_merge_gates.py`、`asr_findings.tsv`、`bad_clips.tsv`），并同步清理 `README.md` / `README-yomitan.md` / `2026-12-30-rc1/CHANGELOG.md` 中相关引用。本地 `yomitan_audio/tld.db` 未删，如需释放空间可自行删除。
 
 ---
 

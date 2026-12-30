@@ -30,7 +30,7 @@
 - 搜索命中自动去词形：deinflection rules 从源词性标签推导（n/v/adj/adv/v_phr…），`children` 可直接命中 `child`。
 - tag bank：词性标签 + S1-S3/W1-W3 频次标签 + redirect/non-lemma，支持 Yomitan 标签过滤。
 - 保留正文词频徽标和词条标签，不附带独立词频表。如需按词频排序，请另行安装词频词典。
-- Yomitan 词典包不嵌入音频，独立的 [Hoshi Reader/Fushi 英语发音库](AUDIO.md) 可供本地导入。ACTIV 主题页为绿色芯片纯文本（源为独立页面体系）。
+- Yomitan 词典包不嵌入音频。ACTIV 主题页为绿色芯片纯文本（源为独立页面体系）。
 
 ## 质量审计（构建后自动 + 多轮外部验证）
 

@@ -31,14 +31,6 @@ Yomitan → `Dictionaries` → `Load zip` → 选下载到的 zip。
 > ⚠️ **尚未做真机导入验收**（见下文「说明」）。所有验证是"结构合法 + 能被 Yomitan
 > 真生成器渲染成 DOM"，不等于扩展 UI 内交互全部正确。
 
-## 英语发音库（Hoshi Reader/Fushi）
-
-当前版是 2026-11-18 的 **5 in 1 + ODE 2024** 发音库，本地文件为 `yomitan_audio/tld.db`。
-实测有 **6 个音源、809,089 条录音、221,641 个词头**，文件约 3.05 GiB。该数据库只在本地交付，
-请用自备源文件构建。
-
-两款应用的导入入口、音源、构建步骤和验证方法见 [`AUDIO.md`](AUDIO.md)。
-
 ## 无 CSS 环境（Anki 制卡等）
 
 导出的卡片若不带词典样式表，本包仍保有结构，这是**刻意设计**：义项是 `<ol><li>`、
@@ -57,8 +49,8 @@ python converter/regress_list_validity.py   <package.zip>   # 列表嵌套合法
 
 ## 仓库内容
 
-本仓库维护**朗文 5++ 的 Yomitan 转换**与 **Hoshi Reader/Fushi 英语发音库**的源码、文档和验证脚本。
-词典 ZIP 通过 GitHub Release 提供，原始词典文件和本地音频数据库由 Git 忽略。
+本仓库维护**朗文 5++ 的 Yomitan 转换**的源码、文档和验证脚本。
+词典 ZIP 通过 GitHub Release 提供，原始词典文件由 Git 忽略。
 
 ## 重建
 
@@ -90,9 +82,8 @@ python converter/ldoce2yomitan.py -i "extract/LDOCE5++ V 2-15.mdx.txt" \
 
 | 文件 | 内容 |
 |---|---|
-| [`HANDOVER.md`](HANDOVER.md) | **接手先读这个**。项目全景、Yomitan format-3 契约速查、70 条踩坑清单（多数跳过必返工）、内容守恒验证方法、Hoshi 音频库附录 |
+| [`HANDOVER.md`](HANDOVER.md) | **接手先读这个**。项目全景、Yomitan format-3 契约速查、70 条踩坑清单（多数跳过必返工）、内容守恒验证方法 |
 | [`REVIEW.md`](REVIEW.md) | 独立审查报告：D0–D41 + N1–N3 逐条缺陷、影响面量化、复现命令、已排除的怀疑 |
-| [`AUDIO.md`](AUDIO.md) | **Hoshi Reader/Fushi 本地音频库**的使用、格式和重建 |
 | [`docs/TYPOGRAPHY.md`](docs/TYPOGRAPHY.md) | 排版/CSS 层审查（T1–T8），含"原版 CSS 用不了"的原因 |
 | [`docs/IMPROVEMENTS.md`](docs/IMPROVEMENTS.md) | 性能改进清单与实测数据 |
 | [`README-yomitan.md`](README-yomitan.md) | 成品说明与审计链 |
@@ -101,10 +92,9 @@ python converter/ldoce2yomitan.py -i "extract/LDOCE5++ V 2-15.mdx.txt" \
 
 | 目录 | 内容 |
 |---|---|
-| [`converter/`](converter/) | 朗文主转换器、音频构建和审计脚本 |
+| [`converter/`](converter/) | 朗文主转换器和审计脚本 |
 | [`docs/previews/`](docs/previews/) | 随仓库保存的参考截图 |
 | `yomitan_full/` | 朗文 5++ 的构建输出 |
-| `yomitan_audio/` | 本地发音数据库 |
 | `_tmp/` | 本地测试和临时输入，也可能包含已注册的 Git worktree。先用 `git worktree list` 确认其位置 |
 
 朗文原始 MDX/MDD 和解包目录 `extract/` 的用法见上面的重建步骤。
@@ -130,8 +120,6 @@ python converter/ldoce2yomitan.py -i "extract/LDOCE5++ V 2-15.mdx.txt" \
 | `audit_2026_09_14/regress_new_findings.py` | 空记录门禁、词内接缝及正反例 | **14/14 OK** |
 | `audit_2026_09_14/official_schema.mjs` | 实际 Yomitan AJV 全量校验 | 新双语/mono 全部 **491,866 行通过** |
 | `audit_subsequence_loss.py` | 内容守恒：剥空白后旧文本须为新文本有序子序列 | **245,664 词条 0 损失** |
-| `build_five1_audio2.py` / `build_ode_audio.py` | 从自备 MDX/MDD 构建两组音源 | 构建步骤见 [AUDIO.md](AUDIO.md) |
-| `rebuild_compact.py` / `validate_audio_db.py` | 检查音源、SQLite 完整性和 Hoshi 查询 | 本地成品 6 个音源、0 条索引缺录音 |
 
 ### 发布前全量校验 Yomitan Schema
 
@@ -156,7 +144,6 @@ node converter/audit_2026_09_14/official_schema.mjs --output converter/audit_202
 converter/                   转换器与全部审计脚本（唯一事实来源：ldoce2yomitan.py）
 yomitan_full/                构建输出（入库的只有 index/styles/tag_bank；zip 见 Release）
 yomitan_fixed/               各轮修复的验证包（按日期分目录）
-yomitan_audio/               Hoshi Reader/Fushi 音频库输出（tld.db，本地文件）
 mdd_assets/                  从 .mdd 取出的原版 LM5style.css 等（用于排版核对）
 scgen_test/                  Node+jsdom 里跑 Yomitan 真 structured-content 生成器的测试台
 ```
