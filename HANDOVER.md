@@ -68,6 +68,7 @@
   - `pixel_gate.py`（全量双语 64,659 主词条）：**`24/25 PASS`**（`G01–G09`、`G10–G21`、`G22`、`G24`、`G25` 全部 **0 违规**；仅 `G23` 残留 `dbl=21, comma=3`，由原 44,848 降至 24，下降 **99.95%**，其中 2 处为源词头自带 `... ,`，其余 21 处为多变体词头逗号后双空格如 `Basel`、`dot-com`）。
   - 预览版更新日志：`yomitan_fixed/2026-12-30-rc1/CHANGELOG.md`（已嵌入 13 组红/绿框版本前后对照图 `images/*.png`）。
   - **Yomitan 内置自动更新已接入（2026.12.30）**：`ldoce2yomitan.py` 对 `standard` 非 partial 构建自动写入 `isUpdatable: true` / `indexUrl` / `downloadUrl`；仓库托管清单为 `updates/bilingual/index.json` 与 `updates/mono/index.json`（`indexUrl` 指向 `raw.githubusercontent.com/.../main/updates/<mode>/index.json`）。以后每次发版只需同步更新这两个 `index.json` 的 `revision` 与 `downloadUrl`，已安装用户即可在 Yomitan 内一键检查更新。已直接无损回填至 `2026-12-30-rc1` 两份 ZIP 并重算 `SHA256SUMS.txt`。
+  - **例句中文 `ld-excn` 颜色回退（2026.12.30）**：用户反馈 `ld-excn` 混入 16% `--ld-text2` 后在深色主题下偏浅发灰，已恢复为旧版纯 `color:var(--ld-zh) !important;`，并无损回填至 `2026-12-30-rc1` 两份 ZIP 的 `styles.css`。
 - **独立音频库已下线（2026.12.30）**：已 `git rm` 移除 `AUDIO.md` 及 `converter/` 下全部 12 个独立音频库脚本/规则文件（`build_audio_db.py`、`build_tld_audio_db.py`、`build_five1_audio2.py`、`build_ode_audio.py`、`merge_audio_db.py`、`audit_audio_db.py`、`validate_audio_db.py`、`test_audio_build.py`、`rebuild_compact.py`、`regress_merge_gates.py`、`asr_findings.tsv`、`bad_clips.tsv`），并同步清理 `README.md` / `README-yomitan.md` / `2026-12-30-rc1/CHANGELOG.md` 中相关引用。本地 `yomitan_audio/tld.db` 未删，如需释放空间可自行删除。
 
 ---

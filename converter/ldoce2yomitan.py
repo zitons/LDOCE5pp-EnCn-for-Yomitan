@@ -3123,7 +3123,7 @@ def generate_css(variant="standard"):
    sibling examples. Guarded by pixel_gate.py G20. */
 [data-sc-class="ld-gramexa"], [data-sc-class="ld-colloexa"] {
   display:block; margin:4px 0 4px .8em; }
-[data-sc-class="ld-excn"] { display:inline; padding-left:0; text-indent:0; color:var(--ld-zh) !important; color:color-mix(in srgb, var(--ld-zh) 84%, var(--ld-text2) 16%) !important; font-size:.95em; margin-left:.25em; margin-bottom:2px; }
+[data-sc-class="ld-excn"] { display:inline; padding-left:0; text-indent:0; color:var(--ld-zh) !important; font-size:.95em; margin-left:.25em; margin-bottom:2px; }
 [data-sc-class="ld-propform"] { font-weight:700; color:var(--ld-pos); }
 [data-sc-class="ld-hint"] { display:block; border-left:3px solid rgba(176,133,27,.60); border-left:3px solid color-mix(in srgb, var(--ld-level) 60%, transparent); /* static fallback, scheme A */; background:rgba(176,133,27,.08); background:color-mix(in srgb, var(--ld-level) 8%, transparent); /* static fallback, scheme A */; padding:3px 8px; margin:4px 0; }
 [data-sc-class="ld-hint-inline"] { color:var(--ld-level); font-style:italic; }
