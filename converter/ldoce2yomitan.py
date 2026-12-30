@@ -4545,6 +4545,18 @@ def _build(input_path, output_dir, staging, stack, mode, revision, test_words,
         "sourceLanguage": "en",
         "targetLanguage": "zh" if ui_zh else "en",
     }
+    if css_variant == "standard" and not partial:
+        upd_mode = "bilingual" if ui_zh else "mono"
+        suffix = "" if ui_zh else "_EN"
+        index_data["isUpdatable"] = True
+        index_data["indexUrl"] = (
+            "https://raw.githubusercontent.com/"
+            f"zitons/LDOCE5pp-EnCn-for-Yomitan/main/updates/{upd_mode}/index.json"
+        )
+        index_data["downloadUrl"] = (
+            "https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/"
+            f"releases/download/v{revision}/LDOCE5pp_Yomitan_{revision}{suffix}.zip"
+        )
     dumps = lambda obj: json.dumps(  # noqa: E731
         obj, ensure_ascii=False,
         indent=1 if debug else None,

@@ -1,0 +1,15 @@
+{
+  "title": "LDOCE5++ (LM5pp)",
+  "format": 3,
+  "revision": "2026.12.30",
+  "sequenced": true,
+  "author": "LDOCE5++ Yomitan converter",
+  "url": "https://forum.freemdict.com/",
+  "description": "Longman Dictionary of Contemporary English 5++ V2.15；朗文当代高级英语辞典 · 双语增强版；converter v1.1.0",
+  "attribution": "Longman Dictionary of Contemporary English (Pearson); LM5pp HTML edition; data: https://forum.freemdict.com/",
+  "sourceLanguage": "en",
+  "targetLanguage": "zh",
+  "isUpdatable": true,
+  "indexUrl": "https://raw.githubusercontent.com/zitons/LDOCE5pp-EnCn-for-Yomitan/main/updates/bilingual/index.json",
+  "downloadUrl": "https://github.com/zitons/LDOCE5pp-EnCn-for-Yomitan/releases/download/v2026.12.30-rc1/LDOCE5pp_Yomitan_2026.12.30.zip"
+}

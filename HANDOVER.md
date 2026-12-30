@@ -60,6 +60,14 @@
   - `regress_inline_vs_css.py`：**PASS（exit 0）**；`regress_css_fallback.py`：**PASS（exit 0）**。
 - **前后对比图库**：**`artifacts/pixel-audit/before_after_r2.html`**（9 组： `aargh`、`come`、`abo`、`4`、`accident`、`evidence`、`hardly`、`african union, the`、`level`）。
 - **已知保留项**：按用户决策未改 `P1-9` 释义内 `<a>` 蓝链；Yomitan Anki 导出路径 `addScopeToCssLegacy()` 会丢弃 `@supports`/`@media`（现代 Yomitan 原生嵌套正常）。
+- **2026-12-30-rc1 全量包构建与验收结果**：
+  - `bilingual-standard`：[LDOCE5pp_Yomitan_2026.12.30.zip](yomitan_fixed/2026-12-30-rc1/bilingual-standard/LDOCE5pp_Yomitan_2026.12.30.zip)（**60.1 MB**，`800.2s`，`rows=245,933`, `banks=51`, `query_links=1,947,323`, `dangling=0`, `seq_ok=1`）
+  - `mono-standard`：[LDOCE5pp_Yomitan_2026.12.30_EN.zip](yomitan_fixed/2026-12-30-rc1/mono-standard/LDOCE5pp_Yomitan_2026.12.30_EN.zip)（**50.99 MB**，`788.8s`，`rows=245,933`, `banks=49`, `query_links=1,947,323`, `dangling=0`, `seq_ok=1`）
+  - `SHA256SUMS.txt`：已生成于 `yomitan_fixed/2026-12-30-rc1/SHA256SUMS.txt`。
+  - `official_schema.mjs`（全量双包）：**`Schema failures: 0`**（**491,866 行全部 PASS**）。
+  - `pixel_gate.py`（全量双语 64,659 主词条）：**`24/25 PASS`**（`G01–G09`、`G10–G21`、`G22`、`G24`、`G25` 全部 **0 违规**；仅 `G23` 残留 `dbl=21, comma=3`，由原 44,848 降至 24，下降 **99.95%**，其中 2 处为源词头自带 `... ,`，其余 21 处为多变体词头逗号后双空格如 `Basel`、`dot-com`）。
+  - 预览版更新日志：`yomitan_fixed/2026-12-30-rc1/CHANGELOG.md`（已嵌入 13 组红/绿框版本前后对照图 `images/*.png`）。
+  - **Yomitan 内置自动更新已接入（2026.12.30）**：`ldoce2yomitan.py` 对 `standard` 非 partial 构建自动写入 `isUpdatable: true` / `indexUrl` / `downloadUrl`；仓库托管清单为 `updates/bilingual/index.json` 与 `updates/mono/index.json`（`indexUrl` 指向 `raw.githubusercontent.com/.../main/updates/<mode>/index.json`）。以后每次发版只需同步更新这两个 `index.json` 的 `revision` 与 `downloadUrl`，已安装用户即可在 Yomitan 内一键检查更新。已直接无损回填至 `2026-12-30-rc1` 两份 ZIP 并重算 `SHA256SUMS.txt`。
 - **独立音频库已下线（2026.12.30）**：已 `git rm` 移除 `AUDIO.md` 及 `converter/` 下全部 12 个独立音频库脚本/规则文件（`build_audio_db.py`、`build_tld_audio_db.py`、`build_five1_audio2.py`、`build_ode_audio.py`、`merge_audio_db.py`、`audit_audio_db.py`、`validate_audio_db.py`、`test_audio_build.py`、`rebuild_compact.py`、`regress_merge_gates.py`、`asr_findings.tsv`、`bad_clips.tsv`），并同步清理 `README.md` / `README-yomitan.md` / `2026-12-30-rc1/CHANGELOG.md` 中相关引用。本地 `yomitan_audio/tld.db` 未删，如需释放空间可自行删除。
 
 ---
