@@ -2899,7 +2899,7 @@ def generate_css(variant="standard"):
   /* headword is plain theme text -- never a fixed colour */
   --ld-head:  var(--text-color, currentColor);
   /* metrics */
-  --ld-chip-gap:.3em; --ld-chip-size:.8em; --ld-gutter:1.9em; --ld-gutter-sub:1.6em;
+  --ld-chip-gap:4px; --ld-chip-size:.8em; --ld-gutter:1.9em; --ld-gutter-sub:1.6em;
   display:block; line-height:1.5; font-size:1em; color:var(--text-color,inherit);
 }
 
@@ -2971,21 +2971,27 @@ def generate_css(variant="standard"):
 [data-sc-class="ld-register"], [data-sc-class="ld-act"], [data-sc-class="ld-synmark"] {
   display:inline-block; font-size:var(--ld-chip-size); font-weight:600; font-style:normal; line-height:1.35;
   max-width:100%; text-indent:0;
-  border-radius:4px; padding:0 5px; margin:1px var(--ld-chip-gap) 2px 0; vertical-align:baseline;
+  border-radius:4px; padding:0 5px; margin:1px var(--ld-chip-gap) 1px 0; vertical-align:baseline;
   border:1px solid rgba(128,128,128,.38); border:1px solid color-mix(in srgb, currentColor 38%, transparent); /* static fallback, scheme A */;
   background:rgba(128,128,128,.10); background:color-mix(in srgb, currentColor 10%, transparent); /* static fallback, scheme A */;
 }
 [data-sc-class="ld-freq"] { font-size:.72em; color:var(--ld-pos); font-variant-numeric:tabular-nums; }
 [data-sc-class="ld-gram"] { color:var(--ld-pos) !important; }
 [data-sc-class="ld-geo"] { color:var(--ld-geo); }
+[data-sc-class="ld-register"] { color:var(--ld-reg); }
+/* Any chip not at the start of a block gets the exact same left gap (covers
+   ld-colloexa, ld-collocate, ld-gramexa, ld-exponent, ld-runon, ld-expr,
+   ld-pos, ld-lexvar, ld-ex, etc.); reset to 0 after out-of-flow ld-snum,
+   ld-signpost (already carries margin-right), or another chip so gaps never
+   double and sense-leading chips stay flush. */
+[data-sc-class="ld-freq"]:not(:first-child), [data-sc-class="ld-gram"]:not(:first-child),
+[data-sc-class="ld-geo"]:not(:first-child), [data-sc-class="ld-register"]:not(:first-child),
+[data-sc-class="ld-act"]:not(:first-child), [data-sc-class="ld-synmark"]:not(:first-child),
 [data-sc-class="ld-lexvar"] [data-sc-class="ld-geo"],
 [data-sc-class="ld-lexvar"] [data-sc-class="ld-register"],
 [data-sc-class="ld-ex"] [data-sc-class="ld-geo"],
-[data-sc-class="ld-ex"] [data-sc-class="ld-register"] { margin-left:.32em; margin-right:.12em; }
-[data-sc-class="ld-lexvar"] [data-sc-class="ld-geo"]:last-child,
-[data-sc-class="ld-lexvar"] [data-sc-class="ld-register"]:last-child { margin-right:.12em; }
-[data-sc-class="ld-register"] { color:var(--ld-reg); }
-[data-sc-class="ld-pos"] + [data-sc-class="ld-register"] { margin-left:.35em; }
+[data-sc-class="ld-ex"] [data-sc-class="ld-register"] { margin-left:var(--ld-chip-gap); }
+:is([data-sc-class="ld-snum"], [data-sc-class="ld-signpost"], [data-sc-class="ld-freq"], [data-sc-class="ld-gram"], [data-sc-class="ld-geo"], [data-sc-class="ld-register"], [data-sc-class="ld-act"], [data-sc-class="ld-synmark"]) + :is([data-sc-class="ld-freq"], [data-sc-class="ld-gram"], [data-sc-class="ld-geo"], [data-sc-class="ld-register"], [data-sc-class="ld-act"], [data-sc-class="ld-synmark"]) { margin-left:0; }
 /* Activator topic tag: keep visible as a lightweight secondary chip aligned
    with sibling chips (same line-height/padding), softer border/fill so it
    never visually overpowers the core ld-signpost guide word (pixel-audit P1-4). */
@@ -3228,7 +3234,7 @@ a [data-sc-class="ld-refhwd"], [data-sc-class="ld-xref-dead"] [data-sc-class="ld
 
 /* ---- narrow mobile viewport (<= 480px) --------------------------------- */
 @media (max-width: 480px) {
-  [data-sc-class="ld"] { --ld-gutter:1.5em; --ld-gutter-sub:1.55em; --ld-chip-size:.76em; --ld-chip-gap:.25em; }
+  [data-sc-class="ld"] { --ld-gutter:1.5em; --ld-gutter-sub:1.55em; --ld-chip-size:.76em; --ld-chip-gap:3px; }
   [data-sc-class~="ld-sense-n"] > [data-sc-class="ld-snum"],
   [data-sc-class="ld-subsense"] > [data-sc-class="ld-snum"] { min-width:1.15em; }
   [data-sc-class="ld-subsense"] { padding-left:var(--ld-gutter-sub); }
