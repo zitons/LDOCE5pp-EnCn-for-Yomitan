@@ -228,13 +228,13 @@
 [data-sc-class="ld-ex-bad"] {
   display: block;
   margin: 1px 0 3px;
-  padding-left: 1.6em;
+  padding-left: 1.05em;
   color: var(--ld-text2);
   font-size: .97em;
 }
-[data-sc-class="ld-ex"]::before { content: "\2013"; display: inline-block; width: 1.6em; margin-left: -1.6em; color: var(--ld-frame); font-weight: 700; }
-[data-sc-class="ld-ex-good"]::before { content: "\2713"; display: inline-block; width: 1.6em; margin-left: -1.6em; color: var(--ld-frame); font-weight: 700; }
-[data-sc-class="ld-ex-bad"]::before { content: "\2717"; display: inline-block; width: 1.6em; margin-left: -1.6em; color: var(--ld-warn); font-weight: 700; }
+[data-sc-class="ld-ex"]::before { content: "\2013"; display: inline-block; width: 1.05em; margin-left: -1.05em; color: var(--ld-faint); font-weight: 700; }
+[data-sc-class="ld-ex-good"]::before { content: "\2713"; display: inline-block; width: 1.05em; margin-left: -1.05em; color: var(--ld-frame); font-weight: 700; }
+[data-sc-class="ld-ex-bad"]::before { content: "\2717"; display: inline-block; width: 1.05em; margin-left: -1.05em; color: var(--ld-warn); font-weight: 700; }
 
 [data-sc-class="ld-excn"] {
   display: inline;
@@ -247,8 +247,19 @@
   margin-bottom: 2px;
 }
 
+/* Flush 0em grouping: every dash and every example text strictly aligned on
+   one vertical axis with zero extra horizontal width; 4:1 vertical proximity
+   separates pattern groups cleanly without a left rail. */
 [data-sc-class="ld-gramexa"],
-[data-sc-class="ld-colloexa"] { display: block; margin: 4px 0 4px .8em; }
+[data-sc-class="ld-colloexa"] {
+  display: block;
+  margin: 9px 0 4px 0;
+}
+[data-sc-class="ld-gramexa"] > [data-sc-class="ld-exlist"] [data-sc-class="ld-ex"]::before,
+[data-sc-class="ld-colloexa"] > [data-sc-class="ld-exlist"] [data-sc-class="ld-ex"]::before {
+  color: rgba(72,133,202,.75);
+  color: color-mix(in srgb, var(--ld-pos) 75%, transparent);
+}
 [data-sc-class="ld-propform"] { font-weight: 700; color: var(--ld-pos); }
 
 [data-sc-class="ld-hint"] {
@@ -465,14 +476,6 @@ a [data-sc-class="ld-refhwd"],
   [data-sc-class~="ld-sense-n"] > [data-sc-class="ld-snum"],
   [data-sc-class="ld-subsense"] > [data-sc-class="ld-snum"] { min-width: 1.15em; }
   [data-sc-class="ld-runon"] { padding-left: 0; }
-  [data-sc-class="ld-ex"],
-  [data-sc-class="ld-ex-good"],
-  [data-sc-class="ld-ex-bad"] { padding-left: 1.15em; }
-  [data-sc-class="ld-ex"]::before,
-  [data-sc-class="ld-ex-good"]::before,
-  [data-sc-class="ld-ex-bad"]::before { width: 1.15em; margin-left: -1.15em; }
-  [data-sc-class="ld-gramexa"],
-  [data-sc-class="ld-colloexa"] { margin-left: .6em; }
   [data-sc-class="ld-freq"],
   [data-sc-class="ld-gram"],
   [data-sc-class="ld-geo"],
